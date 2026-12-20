@@ -1,44 +1,35 @@
-import sys
+# 13_1 - Your first crew: one agent, one task.
+#   Agent - who does the work (a role, a goal, a backstory)
+#   Task  - what to produce, and who does it
+#   Crew  - runs the tasks
+
 from dotenv import load_dotenv
-from crewai import Agent, Task, Crew, LLM
+from crewai import Agent, Task, Crew
 
 load_dotenv(override=True)
-sys.stdout.reconfigure(encoding="utf-8")
 
-# =====================================================================
-# CrewAI basics: the smallest possible crew.
-#   Agent - who does the work (role, goal, backstory, LLM)
-#   Task  - what to produce (description, expected output, which agent)
-#   Crew  - runs the tasks with the agents
-# One agent, one task, no tools, no context, no memory.
-#
-# Runs on a local model - no API key needed:
-#   ollama pull qwen3:8b
-# =====================================================================
-
-local_llm = LLM(model="ollama/qwen3:8b", base_url="http://localhost:11434")
-
-explainer = Agent(
-    role="Tech Explainer",
-    goal="Explain technical ideas to complete beginners",
-    backstory="You are a patient teacher who explains things simply, without jargon.",
-    llm=local_llm,
-    verbose=True,
+# Step 1 - The agent
+writer = Agent(
+    role="Support Writer",
+    goal="Write short, friendly replies to shop customers",
+    backstory="You work for a small electronics shop. You use only the facts you are given.",
+    llm="gpt-4o-mini",
 )
 
-explain_task = Task(
-    description="Explain {topic} to a beginner.",
-    expected_output="A 3-4 sentence plain-English explanation with one everyday example",
-    agent=explainer,
+# Step 2 - The task ({message} and {facts} are filled in when the crew starts)
+reply_task = Task(
+    description="Customer message: {message}\nFacts: {facts}\nWrite a reply to the customer.",
+    expected_output="A reply of at most 4 sentences, signed 'The Shop Team'",
+    agent=writer,
 )
 
-crew = Crew(
-    agents=[explainer],
-    tasks=[explain_task],
-    verbose=True,
-)
+# Step 3 - The crew
+crew = Crew(agents=[writer], tasks=[reply_task])
 
-if __name__ == "__main__":
-    result = crew.kickoff(inputs={"topic": "an AI agent"})
-    print("\n" + "=" * 70)
-    print(result)
+# Step 4 - Run it
+result = crew.kickoff(inputs={
+    "message": "Hi, I am Asha Rao. My mouse has stopped working. What can I do?",
+    "facts": "Mouse delivered 20 November 2026. Today is 4 December 2026. "
+             "Mouse warranty: 6 months. Warranty claims: reply with a photo of the mouse.",
+})
+print(result)

@@ -1,7 +1,6 @@
-import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
-warnings.filterwarnings("ignore", category=PendingDeprecationWarning)
-warnings.filterwarnings("ignore", category=FutureWarning)
+# An LCEL chain with memory that survives a restart.
+# Every message is saved in a SQLite file (chat_history.db, next to this script).
+# Run it once: Asha introduces herself. Run it again: the bot still knows her.
 
 import os
 from dotenv import load_dotenv
@@ -9,69 +8,39 @@ from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables.history import RunnableWithMessageHistory
 from langchain_community.chat_message_histories import SQLChatMessageHistory
-from langchain_core._api.deprecation import (
-    LangChainDeprecationWarning,
-    LangChainPendingDeprecationWarning,
-)
-
-# langchain_core re-enables its own deprecation warnings on import, which
-# runs AFTER our filters above and so overrides them - reapply now.
-warnings.filterwarnings("ignore", category=LangChainDeprecationWarning)
-warnings.filterwarnings("ignore", category=LangChainPendingDeprecationWarning)
 
 load_dotenv(override=True)
 
-llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.3)
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat_history.db")
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "chat_history.db")
-
+# Step 1: a prompt with a slot for the past messages
 prompt = ChatPromptTemplate.from_messages([
-    ("system", "You are a friendly, helpful assistant. Keep answers concise."),
-    MessagesPlaceholder(variable_name="history"), # Previous chat history
+    ("system", "You are a support agent at an online electronics shop. Keep answers short."),
+    MessagesPlaceholder(variable_name="history"),
     ("human", "{input}"),
 ])
 
-chain = prompt | llm
-
-# All sessions share one SQLite DB, in a "message_store" table keyed by
-# session_id - so the conversation survives even after this script exits
-# and is rerun later, unlike the in-memory histories
-# in 05_3_memory_types.py.
-def get_session_history(session_id: str) -> SQLChatMessageHistory:
+# Step 2: load (and save) one customer's messages from the SQLite file
+def get_history(session_id):
     return SQLChatMessageHistory(session_id=session_id, connection=f"sqlite:///{DB_PATH}")
 
-chatbot = RunnableWithMessageHistory(
-    chain,
-    get_session_history,
-    input_messages_key="input",
-    history_messages_key="history",
-)
+# Step 3: wrap the chain - it loads the history before each turn and saves it after
+chatbot = RunnableWithMessageHistory(prompt | llm, get_history,
+                                     input_messages_key="input", history_messages_key="history")
+config = {"configurable": {"session_id": "asha"}}
 
-if __name__ == "__main__":
-    session_id = input("Enter your name/session id: ").strip() or "default_user"
-    
-    # This tells LangChain to load the history from disk for this session_id
-    config = {"configurable": {"session_id": session_id}}
+# Step 4: first run - she introduces herself; later runs - she asks what the bot remembers
+saved = len(get_history("asha").messages)
+print("Messages saved from earlier runs:", saved)
+if saved == 0:
+    turns = ["Hi, I'm Asha Rao. My mouse from order 102 stopped clicking.",
+             "Can I get it replaced?"]
+else:
+    turns = ["I'm back. Remind me: which order was my problem about, and what was wrong?"]
 
-    # Load past messages for this user if they exist
-    past_messages = get_session_history(session_id).messages
-    if past_messages:
-        print(f"\nWelcome back, {session_id}! Restored {len(past_messages)} messages from a previous session.")
-    else:
-        print(f"\nHi {session_id}, starting a new conversation.")
+for text in turns:
+    print("\nAsha:", text)
+    print("Bot: ", chatbot.invoke({"input": text}, config=config).content)
 
-    print("Type 'quit' to exit. Your conversation is saved and will resume next time.\n")
-
-    while True:
-        user_input = input("You: ").strip()
-
-        if user_input.lower() in ("quit", "exit", "q"):
-            print("Goodbye! Your conversation has been saved.")
-            break
-
-        if not user_input:
-            continue
-
-        response = chatbot.invoke({"input": user_input}, config=config)
-        print(f"Bot: {response.content}\n")
+print("\nMessages saved now:", len(get_history("asha").messages), "- run me again!")

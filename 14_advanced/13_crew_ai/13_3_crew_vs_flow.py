@@ -1,110 +1,65 @@
-import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
-warnings.filterwarnings("ignore", category=PendingDeprecationWarning)
-warnings.filterwarnings("ignore", category=FutureWarning)
+# 13_3 - Crew vs Flow.
+#   A Crew is the team that does the work.
+#   A Flow runs the whole app: it decides what happens next, and when to call a crew.
+# This flow sorts each message. Support questions go to a crew; anything else gets a polite no.
 
-import sys
-import yfinance as yf
+from pathlib import Path
 from dotenv import load_dotenv
 from pydantic import BaseModel
-from crewai import Agent, Task, Crew
+from crewai import Agent, Task, Crew, LLM
 from crewai.flow.flow import Flow, start, listen, router, or_
 
 load_dotenv(override=True)
-sys.stdout.reconfigure(encoding="utf-8")
 
-# =====================================================================
-# Crew vs Flow: a Crew is a team of agents collaborating on tasks - it
-# answers "who does the work?". A Flow is the control layer around it
-# - it answers "how does the application run?": what happens next,
-# which path to take, and what state carries forward between steps.
-#
-# This Flow fetches a live stock snapshot, DECIDES (via @router)
-# whether the data is good enough to analyze, and only on the "good"
-# path hands the work to a real Crew - Flow orchestrates, Crew
-# executes. Building blocks used: @start, @router, @listen, or_(),
-# and a shared Pydantic state object carried across every step.
-# =====================================================================
+POLICY = (Path(__file__).parent.parent / "10_mcp" / "data" / "product_faq.txt").read_text(encoding="utf-8")
+llm = LLM(model="gpt-4o-mini", temperature=0)
 
 
-class ResearchState(BaseModel):
-    ticker: str = "AAPL"
-    snapshot: str = ""
-    confidence: float = 0.0
-    report: str = ""
+# Step 1 - The flow's shared state: every step can read and change it
+class SupportState(BaseModel):
+    message: str = ""
+    kind: str = ""
+    reply: str = ""
 
 
-class StockResearchFlow(Flow[ResearchState]):
+class SupportFlow(Flow[SupportState]):
 
+    # Step 2 - Start: what kind of message is this?
     @start()
-    def fetch_snapshot(self):
-        info = yf.Ticker(self.state.ticker).info
-        fields = ["shortName", "currentPrice", "trailingPE", "revenueGrowth", "profitMargins", "recommendationKey"]
-        present = [f for f in fields if info.get(f) is not None]
-        self.state.confidence = len(present) / len(fields)
-        self.state.snapshot = (
-            f"{info.get('shortName', self.state.ticker)}: "
-            f"price={info.get('currentPrice', 'n/a')}, "
-            f"P/E={info.get('trailingPE', 'n/a')}, "
-            f"revenue growth={info.get('revenueGrowth', 'n/a')}, "
-            f"margin={info.get('profitMargins', 'n/a')}, "
-            f"recommendation={info.get('recommendationKey', 'n/a')}"
-        )
-        print(f"[fetch_snapshot] confidence={self.state.confidence:.2f}")
+    def sort_message(self):
+        answer = llm.call("Is this message a question for an electronics shop's customer support? "
+                          f"Answer only yes or no.\nMessage: {self.state.message}")
+        self.state.kind = "support" if "yes" in answer.lower() else "other"
+        print("[sort_message]", self.state.kind)
 
-    @router(fetch_snapshot)
-    def route_on_confidence(self):
-        # Same pattern as: if result.confidence > 0.8: return "good" else "retry"
-        if self.state.confidence >= 0.8:
-            return "good"
-        return "retry"
+    # Step 3 - Router: pick a path by returning a word
+    @router(sort_message)
+    def choose_path(self):
+        return self.state.kind
 
-    @listen("retry")
-    def handle_low_confidence(self):
-        self.state.report = (
-            f"Not enough live data was available for '{self.state.ticker}' "
-            f"(confidence={self.state.confidence:.2f}) - skipping full analysis."
-        )
-        print("[handle_low_confidence]", self.state.report)
+    # Step 4a - A support question: hand it to a crew
+    @listen("support")
+    def answer_with_crew(self):
+        writer = Agent(role="Support Writer", goal="Answer shop customers correctly and kindly",
+                       backstory="You use only the shop policy you are given.", llm="gpt-4o-mini")
+        task = Task(description=f"Policy:\n{POLICY}\nCustomer message: {self.state.message}\nReply to it.",
+                    expected_output="At most 3 sentences, signed 'The Shop Team'", agent=writer)
+        self.state.reply = str(Crew(agents=[writer], tasks=[task]).kickoff())
 
-    @listen("good")
-    def analyze_with_crew(self):
-        # This is the "who does the work" half - a real Crew, invoked
-        # FROM the Flow, only on the path the Flow decided was worth it.
-        equity_analyst = Agent(
-            role="Equity Analyst",
-            goal="Turn a raw stock snapshot into a short investment take",
-            backstory="You give balanced, evidence-based takes grounded only in the data given.",
-            llm="gpt-4o-mini",
-        )
-        analysis_task = Task(
-            description=f"Given this snapshot, write a 2-3 sentence investment take:\n{self.state.snapshot}",
-            expected_output="A short, balanced investment take grounded in the snapshot",
-            agent=equity_analyst,
-        )
-        crew = Crew(agents=[equity_analyst], tasks=[analysis_task])
-        result = crew.kickoff()
-        self.state.report = str(result)
-        print("[analyze_with_crew]", self.state.report)
+    # Step 4b - Anything else: a polite no, without calling the crew
+    @listen("other")
+    def say_no(self):
+        self.state.reply = "Sorry, we can only help with questions about your orders and our products."
 
-    @listen(or_(handle_low_confidence, analyze_with_crew))
-    def finalize_report(self):
-        # Both routes converge here - the Flow's shared state carries
-        # forward whatever each branch wrote into self.state.report.
-        print("\n[finalize_report] final report pulled from Flow state:")
-        print(self.state.report)
-        return self.state.report
+    # Step 5 - Both paths end here (or_ = "after either of these")
+    @listen(or_(answer_with_crew, say_no))
+    def finish(self):
+        print("[finish]", self.state.reply)
 
 
-if __name__ == "__main__":
-    print("=" * 70)
-    print("RUN 1: a real ticker - should route to 'good' -> analyze_with_crew")
-    print("=" * 70)
-    good_flow = StockResearchFlow()
-    good_flow.kickoff(inputs={"ticker": "AAPL"})
+# Step 6 - Two messages: one for support, one that is not
+print("--- Message 1 ---")
+SupportFlow().kickoff(inputs={"message": "How long is the warranty on a keyboard?"})
 
-    print("\n" + "=" * 70)
-    print("RUN 2: an invalid ticker - should route to 'retry' -> handle_low_confidence")
-    print("=" * 70)
-    retry_flow = StockResearchFlow()
-    retry_flow.kickoff(inputs={"ticker": "NOT_A_REAL_TICKER_XYZ"})
+print("\n--- Message 2 ---")
+SupportFlow().kickoff(inputs={"message": "Write me a poem about the sea."})

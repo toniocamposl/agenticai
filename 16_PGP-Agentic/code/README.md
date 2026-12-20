@@ -105,7 +105,7 @@ Run `3_4_create_sales_db.py` first: it creates the `sales.db` that `3_5` and `3_
 | `session_5/5_2_human_approval_gate.py` | `14_advanced/08_langgraph_cycles_HIL_persistence/08_2_human_approval_gate.py` |
 | `session_5/5_3_langgraph_memory.py` | `3_langgraph/3_4_langgraph_memory.py` |
 | `session_5/5_4_sqlite_checkpointing_crash_recovery.py` | `14_advanced/08_langgraph_cycles_HIL_persistence/08_3_sqlite_checkpointing_crash_recovery.py` |
-| `session_5/5_5_medical_diagnosis_subgraphs.py` | `14_advanced/08_langgraph_cycles_HIL_persistence/08_7_medical_diagnosis_subgraphs.py` |
+| `session_5/5_5_medical_diagnosis_subgraphs.py` | `14_advanced/08_langgraph_cycles_HIL_persistence/08_6_medical_subgraphs.py` (since simplified there; the copy keeps the X-ray and diagnosis steps) |
 | `session_5/5_6_langgraph_bank_ntfy_email_flask.py` | `3_langgraph/3_9_langgraph_bank_ntfy_email_flask.py` |
 | `session_5/5_7_langgraph_create_guardrails.py` | `3_langgraph/3_10_1_langgraph_create_guardrails.py` |
 | `session_5/5_8_langgraph_guardrails_bank_flask.py` | `3_langgraph/3_10_3_langgraph_guardrails_bank_flask.py` |
@@ -115,13 +115,13 @@ Run `3_4_create_sales_db.py` first: it creates the `sales.db` that `3_5` and `3_
 
 | File | Copied from |
 |---|---|
-| `session_6/6_1_crewai_basics.py` | `14_advanced/13_crew_ai/13_1_crewai_basics.py` (one agent, one task, local `qwen3:8b` via Ollama) |
-| `session_6/6_2_crewai_context_and_memory.py` | `14_advanced/13_crew_ai/13_2_crewai_context_and_memory.py` |
-| `session_6/6_3_crew_vs_flow.py` | `14_advanced/13_crew_ai/13_3_crew_vs_flow.py` |
-| `session_6/6_4_hierarchical_crew.py` | `14_advanced/13_crew_ai/13_4_hierarchical_crew.py` |
-| `session_6/6_5_human_in_the_loop.py` | `14_advanced/13_crew_ai/13_5_human_in_the_loop.py` |
-| `session_6/6_6_guardrails_and_reliability.py` | `14_advanced/13_crew_ai/13_8_guardrails_and_reliability.py` |
-| `session_6/6_7_crewai_observability.py` | `4_crewai/4_5_crewai_observability.py` (also `14_advanced/13_crew_ai/13_9_crewai_observability.py`) |
+| `session_6/6_1_crewai_basics.py` | `14_advanced/13_crew_ai/13_1_crewai_basics.py` (since simplified there; this copy uses local `qwen3:8b` via Ollama) |
+| `session_6/6_2_crewai_context_and_memory.py` | `14_advanced/13_crew_ai/13_2_context_and_memory.py` (since rewritten there as `13_2_context.py`, without memory) |
+| `session_6/6_3_crew_vs_flow.py` | `14_advanced/13_crew_ai/13_3_crew_vs_flow.py` (since simplified there) |
+| `session_6/6_4_hierarchical_crew.py` | `14_advanced/13_crew_ai/13_4_hierarchical_crew.py` (since simplified there) |
+| `session_6/6_5_human_in_the_loop.py` | `14_advanced/13_crew_ai/13_5_human_in_the_loop.py` (since removed there) |
+| `session_6/6_6_guardrails_and_reliability.py` | `14_advanced/13_crew_ai/13_8_guardrails_and_reliability.py` (since removed there) |
+| `session_6/6_7_crewai_observability.py` | `4_crewai/4_5_crewai_observability.py` (also `14_advanced/13_crew_ai/13_9_crewai_observability.py`, since removed there) |
 
 ## Session 7: Microsoft Agent Framework and AutoGen
 
@@ -149,25 +149,25 @@ All demos share one story: the SecureBank support desk.
 |---|---|
 | `session_8/8_1_traditional_vs_agentic_rag.py` | `15_real/traditional_vs_agentic_rag.py` (FAQ index inlined from `15_real/support_ticketing_agent_hitl.py`) |
 | `session_8/8_2_loan_eligibility_rag_reasoning.py` | `15_real/loan_eligibility_rag_reasoning.py` |
-| `session_8/8_3_self_rag.py` | `14_advanced/14_agentic_rag_graph_rag/14_2_self_rag.py` |
-| `session_8/8_4_corrective_rag.py` | `14_advanced/14_agentic_rag_graph_rag/14_3_corrective_rag.py` |
-| `session_8/8_5_cohere_reranking.py` | `14_advanced/14_agentic_rag_graph_rag/14_4_cohere_reranking.py` |
-| `session_8/8_6_hybrid_search.py` | `14_advanced/14_agentic_rag_graph_rag/14_9_hybrid_search.py` |
-| `session_8/8_7_graph_rag.py` | `14_advanced/14_agentic_rag_graph_rag/14_7_graph_rag.py` |
-| `session_8/8_8_multi_hop_reasoning.py` | `14_advanced/14_agentic_rag_graph_rag/14_8_multi_hop_reasoning.py` |
-| `session_8/8_9_ragas_evaluation.py` | `14_advanced/14_agentic_rag_graph_rag/14_1_ragas_evaluation.py` |
+| `session_8/8_3_self_rag.py` | `14_advanced/14_agentic_rag_graph_rag/14_2_self_rag.py` (since simplified there) |
+| `session_8/8_4_corrective_rag.py` | `14_advanced/14_agentic_rag_graph_rag/14_3_corrective_rag.py` (since simplified there) |
+| `session_8/8_5_cohere_reranking.py` | `14_advanced/14_agentic_rag_graph_rag/14_4_cohere_reranking.py` (since removed there) |
+| `session_8/8_6_hybrid_search.py` | `14_advanced/14_agentic_rag_graph_rag/14_9_hybrid_search.py` (since removed there) |
+| `session_8/8_7_graph_rag.py` | `14_advanced/14_agentic_rag_graph_rag/14_5_graph_rag.py` (since simplified there) |
+| `session_8/8_8_multi_hop_reasoning.py` | `14_advanced/14_agentic_rag_graph_rag/14_6_multi_hop_reasoning.py` (since simplified there) |
+| `session_8/8_9_ragas_evaluation.py` | `14_advanced/14_agentic_rag_graph_rag/14_1_ragas_evaluation.py` (since simplified there) |
 
 ## Session 9: Deep Agents: Reflection, Planning and Long-Term Memory
 
 | File | Copied from |
 |---|---|
-| `session_9/9_1_meal_plan_reflection.py` | `14_advanced/12_deep_agents/12_1_meal_plan_reflection.py` |
-| `session_9/9_2_pathology_report_replanning.py` | `14_advanced/12_deep_agents/12_3_pathology_report_replanning.py` |
+| `session_9/9_1_meal_plan_reflection.py` | `14_advanced/12_deep_agents/12_1_meal_plan_reflection.py` (since replaced there by 12_1_reflection.py) |
+| `session_9/9_2_pathology_report_replanning.py` | `14_advanced/12_deep_agents/12_3_pathology_report_replanning.py` (since replaced there by 12_2_plan_execute_replan.py) |
 | `session_9/9_3_agent_memory_short_term_langgraph.py` | `15_real/agent_memory_short_term_langgraph.py` |
 | `session_9/9_4_agent_memory_short_to_external_sqlite_langgraph.py` | `15_real/agent_memory_short_to_external_sqlite_langgraph.py` |
 | `session_9/9_5_agent_memory_semantic_langgraph.py` | `15_real/agent_memory_semantic_langgraph.py` |
 | `session_9/9_6_agent_memory_procedural_langgraph.py` | `15_real/agent_memory_procedural_langgraph.py` |
-| `session_9/9_7_episodic_memory_store.py` | `14_advanced/12_deep_agents/12_4_episodic_memory_store.py` |
-| `session_9/9_8_memory_consolidation.py` | `14_advanced/12_deep_agents/12_5_memory_consolidation.py` |
+| `session_9/9_7_episodic_memory_store.py` | `14_advanced/12_deep_agents/12_4_episodic_memory_store.py` (since simplified there as 12_3_episodic_memory.py) |
+| `session_9/9_8_memory_consolidation.py` | `14_advanced/12_deep_agents/12_5_memory_consolidation.py` (since removed there) |
 | `session_9/9_9_context_management_strategies.py` | `15_real/context_management_strategies.py` |
-| `session_9/9_10_self_improving_agent.py` | `14_advanced/12_deep_agents/12_6_self_improving_agent.py` |
+| `session_9/9_10_self_improving_agent.py` | `14_advanced/12_deep_agents/12_6_self_improving_agent.py` (since simplified there as 12_4_learning_from_mistakes.py) |

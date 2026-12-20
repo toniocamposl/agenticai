@@ -1,131 +1,55 @@
-import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
-warnings.filterwarnings("ignore", category=PendingDeprecationWarning)
-warnings.filterwarnings("ignore", category=FutureWarning)
+# 13_4 - A crew with a manager.
+# Normally the tasks run in a fixed order. Here a Support Manager decides which
+# specialist to ask, reads their answers, and makes the final call on Asha's case.
 
-import sys
-import yfinance as yf
+import sqlite3
+from pathlib import Path
 from dotenv import load_dotenv
 from crewai import Agent, Task, Crew, Process
 from crewai.tools import tool
 
 load_dotenv(override=True)
-sys.stdout.reconfigure(encoding="utf-8")
 
-# =====================================================================
-# Hierarchical crews and manager agents: in a sequential crew, the
-# workflow is fixed (Researcher -> Analyst -> Writer, always in that
-# order). In a hierarchical crew, a manager agent decides who should
-# do what: it understands the objective, delegates sub-questions to
-# the right specialist, reviews their results, decides if anything
-# needs more work, and coordinates the final output - the manager
-# never does the specialist research itself (allow_delegation=True is
-# implicit for the manager; CrewAI creates/uses it, not a worker).
-#
-# NOTE (per the slide): if the workflow is straightforward and not
-# actually agentic - e.g. a fixed pipeline like 13_2's - a
-# hierarchical crew is unnecessary overhead. It earns its keep here
-# because the manager genuinely doesn't know in advance how many
-# specialists it needs to consult, or in what order, to answer an
-# open-ended "should we buy this stock?" question.
-# =====================================================================
+SHOP = Path(__file__).parent.parent / "10_mcp"   # shop.db and the FAQ from module 10
 
 
-@tool("StockSnapshot")
-def get_stock_snapshot(ticker: str) -> str:
-    """Fetch a live snapshot of key financial metrics for a stock ticker from Yahoo Finance."""
-    info = yf.Ticker(ticker).info
-    if not info or info.get("shortName") is None:
-        return f"No data found for ticker '{ticker}'."
-    return (
-        f"{info.get('shortName')} ({ticker.upper()})\n"
-        f"Price: {info.get('currentPrice', info.get('regularMarketPrice', 'n/a'))}\n"
-        f"Trailing P/E: {info.get('trailingPE', 'n/a')} | Forward P/E: {info.get('forwardPE', 'n/a')}\n"
-        f"Revenue growth (YoY): {info.get('revenueGrowth', 'n/a')}\n"
-        f"Profit margin: {info.get('profitMargins', 'n/a')}\n"
-        f"Debt to equity: {info.get('debtToEquity', 'n/a')}\n"
-        f"52-week range: {info.get('fiftyTwoWeekLow', 'n/a')} - {info.get('fiftyTwoWeekHigh', 'n/a')}"
-    )
+# Step 1 - Two tools: one reads the orders, one reads the policy
+@tool("Look up orders")
+def look_up_orders(customer_name: str) -> str:
+    """Look up a customer's orders: order id, product, amount, status and delivery date."""
+    with sqlite3.connect(SHOP / "shop.db") as con:
+        rows = con.execute("""SELECT o.id, o.product, o.amount, o.status, o.order_date
+                              FROM customers c JOIN orders o ON c.id = o.customer_id
+                              WHERE c.name = ?""", (customer_name,)).fetchall()
+    return str(rows)
+
+@tool("Read policy")
+def read_policy() -> str:
+    """Read the shop's warranty and return policy for every product."""
+    return (SHOP / "data" / "product_faq.txt").read_text(encoding="utf-8")
 
 
-@tool("RecentNews")
-def get_recent_news(ticker: str) -> str:
-    """Fetch recent real news headlines for a stock ticker from Yahoo Finance."""
-    items = yf.Ticker(ticker).news or []
-    titles = [item.get("content", {}).get("title") for item in items[:5]]
-    titles = [t for t in titles if t]
-    if not titles:
-        return f"No recent news found for '{ticker}'."
-    return "\n".join(f"- {t}" for t in titles)
+# Step 2 - Three specialists
+clerk = Agent(role="Order Clerk", goal="Find the customer's orders and delivery dates",
+              backstory="You report what the shop database says.", tools=[look_up_orders], llm="gpt-4o-mini")
+policy = Agent(role="Policy Expert", goal="Say what the policy allows for a product",
+               backstory="You quote the warranty and return rules exactly.", tools=[read_policy], llm="gpt-4o-mini")
+writer = Agent(role="Reply Writer", goal="Write short, friendly replies to customers",
+               backstory="You use only the facts you are given.", llm="gpt-4o-mini")
 
+# Step 3 - The manager: it hands out the work and decides, but does no lookups itself
+manager = Agent(role="Support Manager",
+                goal="Decide what the shop should do for the customer, and send one reply",
+                backstory="You ask the right specialist, check what they say, and decide.",
+                llm="gpt-4o")
 
-fundamentals_analyst = Agent(
-    role="Fundamentals Analyst",
-    goal="Assess a company's financial health from its live fundamentals",
-    backstory="You judge profitability, growth and leverage from raw financial metrics.",
-    tools=[get_stock_snapshot],
-    llm="gpt-4o-mini",
-    verbose=True,
-)
+# Step 4 - One task with no agent: the manager decides who works on it
+task = Task(description="Today is 4 December 2026. Asha Rao says her mouse stopped working and "
+                        "wants her money back. Decide: refund, replacement under warranty, or nothing.",
+            expected_output="The decision with one reason, then the reply to Asha signed 'The Shop Team'")
 
-news_analyst = Agent(
-    role="News & Sentiment Analyst",
-    goal="Assess how recent news might affect a stock's near-term outlook",
-    backstory="You read real recent headlines and judge sentiment, without inventing events.",
-    tools=[get_recent_news],
-    llm="gpt-4o-mini",
-    verbose=True,
-)
+# Step 5 - A hierarchical crew
+crew = Crew(agents=[clerk, policy, writer], tasks=[task],
+            process=Process.hierarchical, manager_agent=manager, verbose=True)
 
-valuation_analyst = Agent(
-    role="Valuation Analyst",
-    goal="Judge whether a stock looks cheap, fair, or expensive relative to its fundamentals",
-    backstory="You reason about P/E ratios and analyst targets relative to growth and margins.",
-    tools=[get_stock_snapshot],
-    llm="gpt-4o-mini",
-    verbose=True,
-)
-
-research_manager = Agent(
-    role="Research Manager",
-    goal="Coordinate specialist analysts to produce one final investment recommendation",
-    backstory=(
-        "You understand the overall research objective, delegate specific sub-questions "
-        "to the right specialist analyst, review their findings, decide if anything needs "
-        "more work, and coordinate everything into one final recommendation. You never do "
-        "the specialist research yourself - you only delegate, review, and synthesize."
-        " Try for a maximimum of 5 steps/iterations."
-    ),
-    llm="gpt-4o-mini",
-    verbose=True,
-)
-
-# In a hierarchical Crew the task has no `agent=` - the manager decides
-# at runtime which specialist(s) to delegate each part of it to.
-recommendation_task = Task(
-    description=(
-        "Produce a final buy/hold/sell recommendation for {ticker}. Delegate to the "
-        "Fundamentals Analyst, News & Sentiment Analyst, and Valuation Analyst as needed, "
-        "review what each comes back with, and decide if any of them need to dig deeper "
-        "before you finalize your recommendation."
-    ),
-    expected_output=(
-        "A final buy/hold/sell recommendation for {ticker}, with one supporting "
-        "reason drawn from fundamentals, one from recent news, and one from valuation."
-    ),
-)
-
-crew = Crew(
-    agents=[fundamentals_analyst, news_analyst, valuation_analyst],  # workers only - the manager is separate
-    tasks=[recommendation_task],
-    process=Process.hierarchical,
-    manager_agent=research_manager,
-    verbose=True,
-)
-
-if __name__ == "__main__":
-    result = crew.kickoff(inputs={"ticker": "MSFT"})
-    print("\n" + "=" * 70)
-    print("FINAL RECOMMENDATION")
-    print("=" * 70)
-    print(result)
+print(crew.kickoff())

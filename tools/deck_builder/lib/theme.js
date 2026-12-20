@@ -15,12 +15,16 @@ const C = {
   codeComment: "9FB0CC",
   good: "1A7F8E",
   bad: "EA4B71",
+  gold: "E9B949",    // explainer slides: heading underlines
+  soft: "EEF2F8",    // explainer slides: takeaway box
+  orange: "ED7D31",  // hand-made slides: table headers (headColor: "orange")
+  cream: "FFF2CC",   // hand-made slides: yellow note boxes (callout style "note")
 };
 
 // Icon-circle colours cycle through these unless an item names its own.
 const ACCENTS = [C.navy, C.coral, C.teal, C.slate];
 
-const F = { body: "Calibri", code: "Courier New" };
+const F = { body: "Calibri", code: "Courier New", trace: "Consolas" };
 
 const G = {
   W: 10,

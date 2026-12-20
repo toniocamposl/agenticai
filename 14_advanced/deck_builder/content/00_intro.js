@@ -57,41 +57,40 @@ module.exports = {
       blocks: [
         { type: "table", size: 9.5, widths: [2.0, 3.3, 2.5], head: ["Not covered (module)", "Why", "Taught instead"], rows: [
           ["AgentExecutor, initialize_agent (06)", "LangChain's first agent runtime; moved to the langchain-classic legacy package in LangChain 1.0. It hides the loop you need to understand", "The tool-calling loop in your own code (06), then LangGraph (07–08)"],
-          ["MessageGraph (07)", "Deprecated LangGraph class; a StateGraph with a messages key does the same and more", "StateGraph + MessagesState / add_messages"],
-          ["JSON mode (03)", "Guarantees valid JSON, not your fields or types", "Structured output with a Pydantic schema"],
           ["MCP's HTTP + SSE transport (10)", "Replaced by Streamable HTTP in the March 2025 MCP spec", "stdio and Streamable HTTP"],
-          ["pyenv, venv + pip, conda (01)", "Three tools for what one now does, ten times faster", "uv (plain pip kept as a fallback)"],
-          ["Phoenix \"Inferences\" drift view (17)", "Removed from Arize Phoenix; current Phoenix (v21) is tracing and evals", "Drift checks in code (17_5), Phoenix for tracing (17_6)"],
+          ["Phoenix \"Inferences\" drift view (17)", "Removed from Arize Phoenix; current Phoenix (v21) is tracing and evals", "Drift checks in code (17_3)"],
           ["IBM ACP, ANP (24, self-paced)", "ACP merged into A2A under the Linux Foundation in 2025; ANP has little adoption", "A2A (repo folder 13_a2a)"],
-          ["StructuredTool (06)", "@tool with a Pydantic argument schema does the same, more simply", "@tool + bind_tools"],
         ] },
       ],
     },
     {
+      kind: "explainer",
       title: "Software 1.0 → 2.0 → 3.0",
-      subtitle: "Andrej Karpathy: how we program computers has changed twice",
       demo: "Concept",
-      blocks: [
-        { type: "flow", d: 0.8, labelSize: 14, size: 11, items: [
-          { icon: "FaCode", label: "Software 1.0", caption: "Humans write code" },
-          { icon: "FaBrain", label: "Software 2.0", caption: "Networks learn weights from data" },
-          { icon: "FaComments", label: "Software 3.0", caption: "Prompts in English program an LLM" },
-        ] },
-        { type: "cards", titleSize: 13, codeSize: 9.5, items: [
-          { n: "1", color: "navy", title: "The program is code", code:
-`if "great" in review:
-    return "positive"
-if "awful" in review:
-    return "negative"` },
-          { n: "2", color: "coral", title: "The program is weights", code:
-`model.fit(reviews, labels)
-model.predict(review)` },
-          { n: "3", color: "teal", title: "The program is a prompt", code:
-`Is this review positive
-or negative?
-{review}` },
-        ] },
+      split: [1, 1.05],
+      what: "Andrej Karpathy: how we program computers has changed twice. First rules, then training on data, now instructions in English.",
+      flow: [
+        { icon: "FaCode", label: "1.0: write code" },
+        { icon: "FaBrain", label: "2.0: train on data" },
+        { icon: "FaComments", label: "3.0: write a prompt" },
       ],
+      whyTitle: "Why it matters here",
+      why: [
+        "Agents are 3.0 – the prompt is the program.",
+        "We still write 1.0 code around it: tools, APIs.",
+        "2.0 models do the work underneath.",
+      ],
+      exampleTitle: "One task three ways: is a review positive?",
+      trace:
+`1.0  if "great" in review: return "positive"
+     if "awful" in review: return "negative"
+
+2.0  model.fit(reviews, labels)
+     model.predict(review)
+
+3.0  "Is this review positive or negative?
+      {review}"`,
+      takeaway: "Rules, then data, now plain English.",
     },
     { kind: "image", full: true, src: "software_1_2_3.png", alt: "Software 1.0 → 2.0 → 3.0: the evolution of programming" },
     { kind: "image", full: true, src: "ml_to_agentic_ai.png", alt: "From ML to Agentic AI – key terms with a travel-planning example" },

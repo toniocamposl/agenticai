@@ -1,92 +1,55 @@
-# Corrective RAG (CRAG): grade the retrieved documents, then pick a source.
-#   all relevant  (CORRECT)   -> answer from the knowledge base only
-#   some relevant (AMBIGUOUS) -> keep the relevant parts + add a web search
-#   none relevant (INCORRECT) -> drop the KB, rewrite the query, web only
-# "Refine" keeps only the sentences of the relevant documents that actually
-# help - a document can be relevant overall and still contain noise.
+# 14_3 - Corrective RAG: check the found statements first, then choose a source.
+#   something useful found -> answer from the help centre
+#   nothing useful         -> search the web instead of guessing
+# Self-RAG (14_2) checks the ANSWER. Corrective RAG checks what the search FOUND.
 
-import os
-import sys
-import json
-import chromadb
+import warnings
 from dotenv import load_dotenv
 from pydantic import BaseModel
 from langchain_openai import ChatOpenAI
 from langchain_tavily import TavilySearch
 
+from shop_kb import search
+
 load_dotenv(override=True)
-sys.stdout.reconfigure(encoding="utf-8")
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(BASE_DIR, "policy_documents.json"), encoding="utf-8") as f:
-    documents = json.load(f)
-
-kb = chromadb.Client().create_collection("policy_docs")
-kb.add(ids=[str(i) for i in range(len(documents))], documents=documents)
+warnings.filterwarnings("ignore", category=UserWarning)   # hide a harmless Pydantic warning
 
 llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 web = TavilySearch(max_results=3)
 
 
-class Relevance(BaseModel):
-    relevant: bool
+class Grade(BaseModel):
+    useful: bool
 
 
-class KeptSentences(BaseModel):
-    sentences: list[str]
+# Step 1 - Does one statement help answer the question?
+def is_useful(question, statement):
+    return llm.with_structured_output(Grade).invoke(
+        f"Question: {question}\nStatement: {statement}\nDoes this statement help answer the question?"
+    ).useful
 
 
-def is_relevant(question: str, doc: str) -> bool:
-    return llm.with_structured_output(Relevance).invoke(
-        f"Question: {question}\n\nDocument: {doc}\n\nDoes this document help answer the question?"
-    ).relevant
+# Step 2 - Answer from the given text only
+def answer(question, text):
+    return llm.invoke("Answer using ONLY this text. Be brief.\n\nText:\n" + "\n".join(text)
+                      + f"\n\nQuestion: {question}").content
 
 
-def refine(question: str, docs: list[str]) -> list[str]:
-    sentences = [s.strip() for d in docs for s in d.split(". ") if s.strip()]
-    kept = llm.with_structured_output(KeptSentences).invoke(
-        f"Question: {question}\n\nSentences:\n" + "\n".join(f"- {s}" for s in sentences)
-        + "\n\nReturn, verbatim, only the sentences that directly help answer the question."
-    ).sentences
-    print(f"[refine] kept {len(kept)}/{len(sentences)} sentences")
-    return kept
+# Step 3 - Corrective RAG: grade what was found, fall back to the web if nothing is useful
+def corrective_rag(question):
+    found = search(question, k=3)
+    useful = [s for s in found if is_useful(question, s)]
+    print(f"[grade] {len(useful)} of {len(found)} statements are useful")
+    if useful:
+        print("[source] help centre")
+        return answer(question, useful)
+    print("[source] web search")
+    return answer(question, [r["content"] for r in web.invoke({"query": question})["results"]])
 
 
-def web_search(question: str) -> list[str]:
-    query = llm.invoke(f"Rewrite as a short keyword web search query. Reply with the query only:\n{question}").content
-    results = web.invoke({"query": query}).get("results", [])
-    print(f"[web search] '{query}' -> {len(results)} result(s)")
-    return [r["content"] for r in results]
-
-
-def corrective_rag(question: str) -> str:
-    docs = kb.query(query_texts=[question], n_results=3)["documents"][0]
-    relevant = [d for d in docs if is_relevant(question, d)]
-
-    grade = "CORRECT" if len(relevant) == len(docs) else "AMBIGUOUS" if relevant else "INCORRECT"
-    print(f"[grade] {len(relevant)}/{len(docs)} relevant -> {grade}")
-
-    context = refine(question, relevant) if relevant else []
-    if grade != "CORRECT":
-        context += web_search(question)
-
-    return llm.invoke(
-        "Answer using ONLY the context. Be concise.\n\nContext:\n"
-        + "\n".join(f"- {c}" for c in context) + f"\n\nQuestion: {question}"
-    ).content
-
-
-QUESTIONS = [
-    # CORRECT: fully answerable from the knowledge base
-    "What documents are required to file a cashless health insurance claim at a network "
-    "hospital, and within what time should hospitalization be intimated to the insurer?",
-    # AMBIGUOUS: the KB has the IRDAI 30-day rule, but not this year's settlement ratios
-    "What is the current claim settlement ratio for health insurers in India this year, "
-    "and how long does IRDAI require a claim to be settled once documents are submitted?",
-    # INCORRECT: nothing in the KB covers new circulars
-    "Has IRDAI issued any new circular on health insurance claim settlement timelines this year?",
-]
-
-for question in QUESTIONS:
-    print("\n" + "=" * 70 + f"\nQUESTION: {question}\n" + "=" * 70)
-    print(f"ANSWER: {corrective_rag(question)}")
+# Step 4 - Two questions: one the help centre answers, one it does not
+for question in ["Is delivery free if my order is Rs. 1,200?",
+                 "What does a Logitech M240 wireless mouse cost in India?"]:
+    print("\nQUESTION:", question)
+    print("PLAIN RAG:", answer(question, search(question, k=3)))
+    print("CORRECTIVE RAG:", corrective_rag(question))

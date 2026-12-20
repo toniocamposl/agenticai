@@ -1,4 +1,9 @@
-const M = "12_deep_agents/";
+// Ported from the hand-edited deck (2026-12-04): the .pptx is the final word, layouts here are close, not exact.
+// DEMO lines are written as on the deck (the command to run, from inside 12_deep_agents/).
+const intro = (text) => ({ type: "text", size: 13, text });
+const note = (items, size = 11.5) => ({ type: "callout", style: "note", size, text: items.map((t) => "•  " + t).join("\n") });
+const code = (c, size = 8.5, caption) => ({ type: "code", size, code: c, caption });
+const table = (head, rows, widths, size = 11) => ({ type: "table", size, widths, head, rows, headColor: "orange", firstBold: false });
 
 module.exports = {
   section: "Module 12 – Deep Agents",
@@ -7,298 +12,206 @@ module.exports = {
       kind: "opener",
       eyebrow: "Module 12",
       title: "Deep Agents: Reflection, Planning and Memory",
-      subtitle: "Agents that check their own work, plan and re-plan, remember, and get better from their mistakes",
+      subtitle: "One shop support agent that checks its own work, plans and re-plans, and remembers",
       goals: [
-        { icon: "FaMagnifyingGlassChart", title: "Add self-reflection", text: "generate, critique and revise until a quality bar is met" },
-        { icon: "FaListOl", title: "Plan, execute and re-plan", text: "and choose between ReAct and plan-and-execute" },
-        { icon: "FaMemory", title: "Give agents long-term memory", text: "episodic, semantic, procedural – and consolidation" },
-        { icon: "FaBrain", title: "Know when to doubt", text: "confidence estimation and learning from failures" },
+        { icon: "FaCubes", title: "Make an agent check its own work", text: "write, critique, rewrite" },
+        { icon: "FaDatabase", title: "Plan, act and re-plan", text: "when a result changes the plan" },
+        { icon: "FaDiagramProject", title: "Give an agent memory", text: "past cases and lessons from mistakes" },
+        { icon: "FaServer", title: "Build a deep agent", text: "to-do list, files and sub-agents" },
       ],
       agenda: [
-        "What makes an agent \"deep\"",
-        "Self-reflection and multi-turn reflection",
-        "Plan-and-execute and replanning",
-        "ReAct vs plan-and-execute",
-        "Long-term memory types; episodic memory",
-        "Memory consolidation",
-        "Confidence and uncertainty",
-        "Self-improvement from failures",
-        "One unified architecture",
-        "Deep agents, 2025 style: todos, sub-agents, files",
+        "What makes an agent deep",
+        "Reflection: write, critique, rewrite",
+        "Plan, do, re-plan",
+        "Step by step, or plan first?",
+        "Remembering past cases",
+        "Learning from mistakes",
+        "A deep research agent",
+        "Putting it all together",
       ],
     },
     {
-      title: "What Makes an Agent \"Deep\"",
-      subtitle: "It doesn't just produce an answer – it evaluates its own process and adapts",
+      title: "What Makes an Agent Deep?",
       demo: "Concept",
       blocks: [
-        { type: "text", text: "**Basic agent**", size: 12 },
-        { type: "chain", gapBefore: 0.08, items: ["User", "LLM", "Tool", "Answer"] },
-        { type: "text", text: "**Deeper agent**", size: 12 },
-        { type: "chain", gapBefore: 0.08, items: ["User", "Think about the task", "Plan", "Act", "Observe", "Evaluate", "Revise strategy", "Answer"], highlight: [5, 6] },
-        { type: "compare", size: 11.5, cols: [
-          { title: "Normal reasoning", color: "slate", items: ["\"How do I solve this?\""] },
-          { title: "Meta-cognition", color: "teal", items: ["\"Is my way of solving this working?\""] },
-        ] },
+        intro("A basic agent asks: how do I solve this?\nA deep agent also asks: is my way working? - and changes course if not"),
+        table(["Ability", "What it means", "Demo"], [
+          ["Reflection", "Checks its own answer and improves it", "12_1"],
+          ["Planning", "Writes a plan, and changes it when the facts change", "12_2"],
+          ["Memory", "Remembers past cases and its own mistakes", "12_3, 12_4"],
+          ["Long tasks", "Keeps a to-do list, notes in files, and helpers (sub-agents)", "12_5"],
+        ], [1.4, 4.3, 1.1]),
+        note([
+          "Every demo uses the same shop: Asha Rao and the mouse that stopped working",
+          "Deep means more model calls: slower and costlier, so use it when the task needs it",
+        ]),
       ],
     },
     {
-      title: "Self-Reflection: Generate → Critique → Revise",
-      subtitle: "\"Explain RAG to a beginner in 200 words\"",
+      title: "Reflection: Write, Critique, Rewrite",
+      demo: "python 12_1_reflection.py",
+      blocks: [
+        intro("A writer (gpt-4o-mini) drafts a reply to Asha; a stricter critic (gpt-4o) scores it against a checklist\nBelow 9 out of 10, the writer rewrites it using the critique - at most 3 rounds"),
+        code(
+`for round_number in range(1, MAX_ROUNDS + 1):
+    critique = critic.with_structured_output(Critique).invoke(checklist + facts + reply)
+    if critique.score >= GOOD_ENOUGH or round_number == MAX_ROUNDS:
+        break
+    reply = writer.invoke(reply + "Rewrite it. Fix this: " + critique.fixes)`),
+        code(
+`DRAFT 1     "... you are still within the 7-day return period ..."
+CRITIQUE 1  score 3/10 - wrong: delivered 20 November, so the return period is over
+DRAFT 2     "... the return period has passed, but your mouse is under the 6-month warranty.
+             Reply with a photo and we ship a replacement within 3 working days."
+CRITIQUE 2  score 9/10 -> good enough, stop`, 8.5, "Our run"),
+        note([
+          "The checklist is the key: the critic can only catch what the checklist asks for",
+          "The last round only scores, never rewrites: the final reply has always been checked",
+        ]),
+      ],
+    },
+    {
+      title: "Plan, Do, Re-Plan",
+      demo: "python 12_2_plan_execute_replan.py",
+      blocks: [
+        intro("A planner (gpt-4o) writes the steps; the agent does one step at a time with tools\nAfter every step the planner looks at the plan again"),
+        { type: "chain", size: 10.5, items: ["📝 Plan", "🛠️ Do one step", "🔄 Re-plan", "✅ Done: plan is empty"] },
+        code(
+`PLAN      1 look up her order | 2 check the policy | 3 refund if allowed | 4 email her
+DOING 1   look_up_orders  -> Mouse, delivered 2026-11-20
+DOING 2   read_policy     -> Mouse: 7-day return period
+NEW PLAN  4 email Asha that a refund is not possible          <- refund step dropped
+DOING 4   send_email`, 8.5, "Our run: Asha wants her money back"),
+        note([
+          "Without re-planning, the agent would have tried a refund the policy does not allow",
+          "issue_refund also checks the dates itself: the model decides, the code enforces",
+          "The tools read the real shop data from module 10: shop.db and the FAQ",
+        ]),
+      ],
+    },
+    {
+      title: "Step by Step, or Plan First?",
       demo: "Concept",
       blocks: [
-        { type: "flow", loop: "repeat while the critique finds issues", items: [
-          { icon: "FaPen", label: "Generate", caption: "Input → LLM → draft" },
-          { icon: "FaClipboardCheck", label: "Critique", caption: "Score the draft against a rubric", color: "coral" },
-          { icon: "FaWandMagicSparkles", label: "Revise", caption: "Draft + critique → improved answer", color: "teal" },
-        ] },
-        { type: "cols", cols: [
-          [{ type: "table", size: 10, widths: [1.5, 2], head: ["Rubric", "Verdict"], rows: [
-            ["Accuracy", "Good"], ["Completeness", "Missing indexing / vector search"], ["Clarity, level, length", "Good, within limit"],
-          ] }],
-          [{ type: "callout", eyebrow: "Issues to fix", text: "1. Explain retrieval more clearly  2. Say why embeddings are used  3. Show how the retrieved context reaches the LLM" }],
-        ] },
+        intro("Two ways to run an agent - and most real agents mix them"),
+        table(["", "Step by step (ReAct)", "Plan first (12_2)"], [
+          ["How it works", "Decides each step from the last result", "Writes all the steps first, then works through them"],
+          ["Good for", "Short tasks with surprises", "Longer tasks with clear steps"],
+          ["Watch out", "Can wander off the task", "The plan goes stale - so re-plan"],
+          ["Seen in", "06, 10_9, 11_5", "12_2, 12_5 (to-do list)"],
+        ], [1.4, 2.8, 2.8]),
+        note(["12_2 mixes both: a plan for the case, and step by step inside each plan step"]),
       ],
     },
     {
-      title: "Multi-Turn Reflection",
-      subtitle: "Iterate until a quality threshold is met – with an upper limit on rounds",
-      demo: M + "12_1_meal_plan_reflection.py",
+      title: "Remembering Past Cases",
+      demo: "python 12_3_episodic_memory.py",
       blocks: [
-        { type: "chain", items: ["Generate", "Critique: 6 / 10", "Revise", "Critique: 7.5 / 10", "Revise", "Critique: 9 / 10", "STOP"], highlight: [6] },
-        { type: "tiles", cols: 5, size: 10, titleSize: 11, items: [
-          { icon: "FaBullseye", title: "Accuracy" },
-          { icon: "FaListCheck", title: "Completeness" },
-          { icon: "FaCrosshairs", title: "Relevance" },
-          { icon: "FaEye", title: "Clarity" },
-          { icon: "FaBook", title: "Evidence" },
-        ] },
-        { type: "text", size: 11.5, color: "slate", text: "The critic can score several dimensions and average them. Cap the number of loops so a picky critic can't run forever." },
+        intro("The agent keeps 10 past shop tickets in ChromaDB\nFor a new question it recalls the 2 most similar, answers, then stores it - unchecked (12_4 fixes that)"),
+        table(["Long-term memory", "Like a person remembering ...", "In this module"], [
+          ["Episodic", "what happened", "12_3: past tickets"],
+          ["Semantic", "facts", "12_4: lessons"],
+          ["Procedural", "how to do things", "prompts and checklists"],
+        ], [1.4, 2.7, 2.7]),
+        code(
+`Asha: "My mouse was delivered on 20 November and has stopped working"
+  recalled: Mouse scroll wheel stopped after 2 months -> under warranty, photo, replacement
+  answer:   still under the 6-month warranty - send a photo and we will replace it
+  memory:   10 -> 11 tickets
+Next customer: "my mouse from last month just died"  -> recalls Asha's case`, 8.5, "Our run"),
       ],
     },
     {
-      title: "Plan-and-Execute",
-      subtitle: "Planning decides what to do (strategy); execution does it (action)",
-      demo: M + "12_2_study_plan_plan_execute.py",
-      split: [1.2, 1],
-      left: [
-        { type: "text", text: "**\"Research three competitors, compare their pricing, identify their strengths, and recommend one.\"**", size: 11.5 },
-        { type: "steps", size: 10.5, titleSize: 11, gap: 0.06, items: [
-          "Identify three competitors", "Research competitor A", "Research competitor B", "Research competitor C",
-          "Collect pricing", "Compare features and pricing", "Identify strengths and weaknesses", "Make a recommendation",
-        ] },
-      ],
-      right: [
-        { type: "icons", d: 0.42, items: [
-          { icon: "FaListOl", title: "Planner", text: "Writes the numbered plan once, up front" },
-          { icon: "FaPersonRunning", title: "Executor", text: "Carries out each step with the right tools" },
-          { icon: "FaGraduationCap", title: "In the demo", text: "A study plan built and then executed step by step" },
-        ] },
-      ],
-    },
-    {
-      title: "Replanning",
-      subtitle: "Update the plan when new information arrives – during execution the agent may discover that…",
-      demo: M + "12_3_pathology_report_replanning.py",
+      title: "Learning From Mistakes",
+      demo: "python 12_4_learning_from_mistakes.py",
       blocks: [
-        { type: "tiles", cols: 4, size: 10.5, items: [
-          { icon: "FaBan", title: "A resource is unavailable" },
-          { icon: "FaPlugCircleXmark", title: "A tool fails" },
-          { icon: "FaTriangleExclamation", title: "Facts contradict an assumption" },
-          { icon: "FaBolt", title: "New information changes things" },
-          { icon: "FaCircleCheck", title: "A task is already done" },
-          { icon: "FaLinkSlash", title: "A dependency is missing" },
-          { icon: "FaHourglassHalf", title: "The approach is too slow or costly" },
-          { icon: "FaFileMedical", title: "In the demo", text: "A pathology report changes the plan" },
-        ] },
+        intro("A judge checks each answer against our FAQ - the agent never sees the FAQ\nOnly a wrong answer leaves a lesson: the correct fact"),
+        code(
+`Q1  How long is the warranty on a mouse?
+    A: one year from the date of purchase                      score 0/10
+    LESSON STORED: The warranty on a mouse is 6 months from delivery.
+Q2  My mouse is 8 months old and has broken. Is it still under warranty?
+    lesson used -> A: only 6 months, so it is no longer covered    score 7/10`, 8.5, "Our run"),
+        note([
+          "**Knowing when to doubt:** the agent said \"one year\" just as confidently as a true fact",
+          "So ask for a confidence score too, and check or hand over to a person when it is low",
+          "Store only facts the judge confirmed - never the agent's own guesses",
+          "This is not fine-tuning: the model does not change, the lesson is looked up each time",
+        ]),
       ],
     },
     {
-      title: "ReAct vs Plan-and-Execute",
-      subtitle: "ReAct picks the next action from the latest observation; plan-and-execute plans at a higher level first",
+      title: "A Deep Research Agent",
+      demo: "python 12_5_deep_research_agent.py",
+      blocks: [
+        intro("A normal tool loop plus four extras - the recipe behind Claude Code and Deep Research"),
+        table(["Extra", "Tool", "Why"], [
+          ["To-do list", "write_todos", "Keeps track of a long task"],
+          ["Files", "write_file, read_file", "Long notes stay out of the conversation"],
+          ["Sub-agents", "research", "A fresh, empty context each; here one after another"],
+          ["A detailed prompt", "MAIN_PROMPT", "Says how to use the other three"],
+        ], [1.4, 1.6, 3.0], 10.5),
+        code(
+`TO-DO     3 research questions | write report
+research  -> sub-agent: 2-3 web searches -> notes/1.md, notes/2.md, notes/3.md
+TO-DO     [x] [x] [x] | write report
+read_file x 3 -> write_file report.md:  Logitech M185, TECKNET, Redragon M612, ...`, 8.5, "Our run: which budget wireless mice should our shop stock?"),
+      ],
+    },
+    {
+      title: "Putting It All Together",
       demo: "Concept",
       blocks: [
-        { type: "table", size: 10.5, widths: [1.8, 2.2, 2.2], head: ["Dimension", "ReAct", "Plan-and-Execute"], rows: [
-          ["Planning", "Incremental", "Up front"],
-          ["Decisions", "At every step", "At plan level"],
-          ["Adaptability", "Very high", "High, with replanning"],
-          ["Simple tasks", "**Excellent**", "Often overkill"],
-          ["Long workflows", "Can get messy", "**Better suited**"],
-          ["Debugging", "Harder", "Easier"],
-          ["Parallel steps", "Less natural", "Easier"],
-          ["Planning overhead", "Low", "Higher"],
-          ["Transparency", "Action by action", "An explicit plan"],
-        ] },
+        intro("Memory feeds the plan, the plan guides the work, reflection checks it\nIf it is not good enough, the agent plans again"),
+        { type: "chain", size: 11, items: ["🧠 Memory", "📝 Plan", "🛠️ Do", "🔍 Check"] },
+        { type: "text", size: 11, italic: true, align: "center", text: "not good enough? plan again" },
+        note([
+          "Use each extra only when the task needs it: every one costs more model calls",
+          "A simple question: one LLM call; a data lookup: a tool agent; a long, open task: a deep agent",
+          "Keep safety limits: MAX_ROUNDS = 3 in 12_1, at most 6 steps in 12_2, max_steps = 20 in 12_5",
+          "Store only checked facts in memory, so mistakes are not remembered as truth",
+        ]),
       ],
     },
+    // Practice on the second case study (WorldReads Library). No solution in the repo.
+    {
+      kind: "explainer",
+      title: "Exercise: A Thoughtful Library Agent",
+      demo: "12_deep_agents/12_6_exercise_library.py   (exercise – no solution given)",
+      split: [1, 1.15],
+      what: "Practise this module on our second case study: WorldReads Library – members, books, loans and fines (data in library_case/).",
+      whyTitle: "Your problems",
+      why: ["1. Reflection: an overdue reminder checked against a checklist.", "2. Plan, do, re-plan when Sapiens has no copies.", "3. Episodic memory: recall 2 similar past waiver cases."],
+      exampleTitle: "To get started",
+      trace:
+`cd 14_advanced/library_case
+python create_library_db.py      # once
 
-    // ---------------------------------------------------------------- memory
-    {
-      title: "Long-Term Memory: Three Kinds",
-      subtitle: "Episodic = experiences.  Semantic = knowledge.  Procedural = skills.",
-      demo: "Concept",
-      blocks: [
-        { type: "cards", size: 11, items: [
-          { icon: "FaClockRotateLeft", title: "Episodic", tag: "What happened?", lines: ["\"We discussed Project X last Tuesday.\""] },
-          { icon: "FaBook", title: "Semantic", tag: "What do I know?", lines: ["\"Project X uses PostgreSQL.\""] },
-          { icon: "FaGears", title: "Procedural", tag: "How do I do it?", lines: ["\"Deploy Project X using this procedure.\""] },
-        ] },
-        { type: "text", size: 11, color: "slate", text: "All three live outside the model – in a database or vector store – and are pulled into the prompt when relevant." },
-      ],
-    },
-    {
-      title: "Episodic Memory in Practice",
-      subtitle: "Store specific past episodes outside the model and recall them when a similar case arrives",
-      demo: M + "12_4_episodic_memory_store.py",
-      blocks: [
-        { type: "flow", items: [
-          { icon: "FaDatabase", label: "Seed", caption: "324 past support tickets, one text blob each" },
-          { icon: "FaMagnifyingGlass", label: "recall()", caption: "Find the 2 most similar episodes" },
-          { icon: "FaFileLines", label: "Prompt", caption: "\"Here is how similar questions were answered\"" },
-          { icon: "FaReply", label: "Answer", caption: "Grounded in past resolutions" },
-          { icon: "FaFloppyDisk", label: "remember()", caption: "Store this Q and A as a new episode", color: "coral" },
-        ] },
-        { type: "code", caption: "Each episode", code: `"Customer asked: Why was my payment declined? | Resolution: ..."` },
-        { type: "text", size: 11, color: "slate", text: "Unlike a fixed knowledge base, the store keeps growing as the agent handles new cases." },
-      ],
-    },
-    {
-      title: "Memory Consolidation",
-      subtitle: "Summarise and compress old episodes before they pile up",
-      demo: M + "12_5_memory_consolidation.py",
-      blocks: [
-        { type: "compare", size: 11, cols: [
-          { title: "Without consolidation", color: "slate", items: ["Day 1 → episode 1 … day 100 → episode 100", "Large, redundant, expensive to search", "Hard to reason over"] },
-          { title: "With consolidation", color: "teal", items: ["Find common patterns across episodes", "Replace each group with one dense summary", "Swap the summaries into the vector store"] },
-        ] },
-        { type: "chain", items: ["8 episodes", "3 patterns: 2FA issue · card declined · subscription cancellation", "3 summaries"], highlight: [2] },
-      ],
-    },
-    {
-      title: "Confidence and Uncertainty",
-      subtitle: "An LLM sounds just as sure when it is guessing – so make the agent estimate and act on its confidence",
-      demo: "Concept",
-      split: [1, 1.1],
-      left: [
-        { type: "tree", boxW: 1.7, size: 10.5, boxH: 0.36, rows: [["User question"], ["Agent"], [{ label: "Answer + confidence", fill: "navy" }], [{ label: "High → answer", fill: "teal" }, { label: "Low → flag / verify / ask / escalate", fill: "coral" }]] },
-      ],
-      right: [
-        { type: "text", text: "**Low confidence is likely when there is…**", size: 11.5 },
-        { type: "bullets", size: 11, items: [
-          "Insufficient information",
-          "Conflicting evidence",
-          "Weak retrieval results",
-          "Ambiguous user intent",
-          "No reliable source",
-          "Uncertain reasoning",
-        ] },
-      ],
-    },
-    {
-      title: "Self-Improvement from Failures",
-      subtitle: "Learn corrected facts from mistakes – good answers leave no trace, mistakes leave a lesson",
-      demo: M + "12_6_self_improving_agent.py",
-      blocks: [
-        { type: "flow", items: [
-          { icon: "FaMagnifyingGlass", label: "recall_lessons", caption: "Any past lessons relevant to this query?" },
-          { icon: "FaReply", label: "respond", caption: "Answer, guided by recalled lessons" },
-          { icon: "FaGavel", label: "evaluate", caption: "An LLM judge grades against the real policy; 7+ only for the specific correct fact", color: "coral" },
-          { icon: "FaFloppyDisk", label: "maybe_store_lesson", caption: "Only if score < 7: store the corrected fact, not the bad answer", color: "teal" },
-        ] },
-        { type: "text", size: 11.5, color: "slate", text: "This is semantic memory (facts), not episodic: who asked and when are stripped away." },
-      ],
-    },
-    {
-      title: "One Unified Deep-Agent Architecture",
-      subtitle: "Memory informs planning → planning guides execution → reflection evaluates it → replanning adapts",
-      demo: "Concept",
-      blocks: [
-        { type: "flow", loop: "not good enough → replan", items: [
-          { icon: "FaMemory", label: "Memory", caption: "What do I know?" },
-          { icon: "FaListOl", label: "Planning", caption: "What should I do?" },
-          { icon: "FaPersonRunning", label: "Execution", caption: "How do I act?" },
-          { icon: "FaMagnifyingGlassChart", label: "Reflection", caption: "Is it working?", color: "coral" },
-          { icon: "FaRoute", label: "Replanning", caption: "What should change?", color: "teal" },
-        ] },
-        { type: "callout", eyebrow: "Putting it together", text: "Retrieve past experience, decompose the task, act with tools, evaluate progress – then finish, or go back and plan again." },
-      ],
-    },
-    {
-      title: "Deep Agents, 2025 Style",
-      subtitle: "Claude Code and Deep Research made a recipe popular: a plain tool loop plus four parts for long, open tasks",
-      demo: M + "12_7_deep_research_agent.py",
-      blocks: [
-        { type: "tiles", cols: 4, size: 10, titleSize: 11.5, items: [
-          { icon: "FaListCheck", title: "1. A planning tool", text: "write_todos: the agent writes its own to-do list and updates it after every step" },
-          { icon: "FaUsers", title: "2. Sub-agents", text: "task(): each sub-question runs in a fresh, empty context and returns a short result" },
-          { icon: "FaFolderOpen", title: "3. A file system", text: "write_file / read_file / ls: long notes live outside the context window" },
-          { icon: "FaScroll", title: "4. A detailed prompt", text: "Says how and when to use the three tools above" },
-        ] },
-        { type: "cols", ratio: [1.1, 1], cols: [
-          [{ type: "code", caption: "The planning tool – same shape as the deepagents package", code:
-`class Todo(BaseModel):
-    task: str
-    status: Literal["pending", "in_progress", "completed"]
-
-@tool
-def write_todos(todos: list[Todo]) -> str:
-    """Replace the whole to-do list. Call it first,
-    and again after each step."""` }],
-          [{ type: "table", size: 10, widths: [1.6, 2.2], head: ["", "Plan-and-execute (12_2)"], rows: [
-            ["Who writes the plan", "Your code, a fixed step"],
-            ["Can it change?", "Only at replanning points"],
-            ["Here (12_7)", "The agent, with a tool, any time"],
-          ] },
-          { type: "text", size: 10, color: "slate", text: "LangChain's `deepagents` package needs LangChain 1.x; this course is pinned to 0.3, so 12_7 builds the four parts by hand (~100 lines)." }],
-        ] },
-      ],
-    },
-    {
-      title: "A Deep Research Agent at Work",
-      subtitle: "\"What is driving genre rises on streaming platforms this year – and what should a content team do?\"",
-      demo: M + "12_7_deep_research_agent.py  →  deep_research_output/report.md",
-      split: [1, 1.1],
-      left: [
-        { type: "steps", size: 10.5, gap: 0.08, items: [
-          { title: "Plan", text: "write_todos: 3 sub-questions + \"write the report\"" },
-          { title: "Delegate", text: "task() per sub-question; each sub-agent searches the web (Tavily) on its own" },
-          { title: "Offload", text: "A sub-agent's findings go to notes/1.md – the main agent gets a ~200-character pointer, not 1,000+ characters" },
-          { title: "Update the plan", text: "write_todos again: [x] done, [>] in progress" },
-          { title: "Synthesise", text: "ls, read_file every note, write_file('report.md')" },
-        ] },
-      ],
-      right: [
-        { type: "code", caption: "Console output (shortened)", code:
-`PLAN: [ ] genres | [ ] drivers | [ ] actions | [ ] report
-SUB-AGENT starts: Identify the key genres...
-   sub-agent -> web_search
-   FILE: wrote notes/1.md (1286 chars)
-   SUB-AGENT done -> main agent gets 216 chars
-PLAN: [x] genres | [>] drivers | [ ] actions | ...
-...
-main -> ls()
-main -> read_file(notes/1.md)  ... (notes/3.md)
-FILE: wrote report.md (5591 chars)` },
-        { type: "callout", eyebrow: "Why it matters", text: "The main agent's context stays small however much is researched – that is what lets it run for many steps without losing the thread." },
-      ],
+Members:  Emma Clarke, Daniel Brooks,
+          Aiko Tanaka, Leo Clarke (child)
+Today:    5 Dec 2026
+Emma:     Pride and Prejudice, due 24 Nov - overdue
+Rules:    library_rules.txt
+FAQ:      library_faq.csv (16 questions)`,
+      takeaway: "Try it yourself first – the starter file has the details.",
     },
     {
       kind: "summary",
       title: "Module 12 Summary",
       subtitle: "What you built",
       built: [
-        { tag: "reflect", title: "Reflection loops", text: "A meal plan critiqued and revised to a quality bar" },
-        { tag: "plan", title: "Plan and replan", text: "A study plan; a plan that changes with a pathology report" },
-        { tag: "memory", title: "Episodic memory", text: "Support tickets recalled, then consolidated" },
-        { tag: "learn", title: "Self-improving agent", text: "Lessons stored only when the agent was wrong" },
-        { tag: "research", title: "A deep research agent", text: "Its own plan, sub-agents and a notes folder" },
+        { tag: "12_1", title: "Reflection", text: "Write, critique, rewrite until 9/10" },
+        { tag: "12_2", title: "Plan and re-plan", text: "The refund step dropped when the policy said no" },
+        { tag: "12_3", title: "Episodic memory", text: "Past tickets recalled from ChromaDB" },
+        { tag: "12_4", title: "Learning from mistakes", text: "A judge's correction becomes a lesson" },
+        { tag: "12_5", title: "A deep research agent", text: "To-do list, files and sub-agents" },
       ],
       takeaways: [
-        "Deep agents evaluate how they are doing, not just what to do",
-        "Reflection needs a rubric and a stopping rule",
-        "Plan up front for long tasks; replan when facts change",
-        "Choose the memory type by what must be remembered",
-        "Act on confidence – escalate when unsure",
+        "Check the work: a critic with a clear checklist",
+        "Re-plan after every step: facts change plans",
+        "Recall past cases; store only checked facts",
+        "An LLM sounds sure even when it is guessing",
+        "Deep agents cost more calls: use them for long tasks",
       ],
       next: "Module 13: CrewAI",
     },

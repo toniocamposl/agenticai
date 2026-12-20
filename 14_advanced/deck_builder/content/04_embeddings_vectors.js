@@ -11,312 +11,466 @@ module.exports = {
       goals: [
         { icon: "FaBook", title: "Know why RAG needs retrieval", text: "and what happens between question and answer" },
         { icon: "FaCubes", title: "Work with embeddings", text: "models, dimensions and similarity metrics" },
-        { icon: "FaDatabase", title: "Use ChromaDB and FAISS", text: "CRUD, metadata filters, index types, speed" },
-        { icon: "FaShuffle", title: "Retrieve better", text: "chunking, reranking, hybrid search, UMAP views" },
+        { icon: "FaDatabase", title: "Use ChromaDB and FAISS", text: "CRUD, metadata filters, index types, a speed test" },
+        { icon: "FaShuffle", title: "Retrieve better", text: "chunking, hybrid search, UMAP views, reranking" },
       ],
       agenda: [
-        "Why RAG, and how retrieval works",
-        "Embeddings and embedding models",
+        "Why RAG: retriever + generator",
+        "Embeddings and embedding models (local and OpenAI)",
         "ChromaDB: storage, similarity, CRUD and filters",
         "Vector databases compared; FAISS and its indexes",
+        "Benchmark: FAISS Flat vs HNSW vs ChromaDB",
         "Similarity metrics",
-        "Chunking strategies",
-        "Two-stage retrieval and reranking",
-        "Hybrid search: weighted average and RRF",
+        "Chunking strategies: fixed, sentence, recursive",
+        "Hybrid search: BM25 + meaning",
         "Visualising embeddings with UMAP",
+        "Preview of module 14: reranking",
       ],
     },
     {
+      kind: "explainer",
       title: "Why Do We Need RAG?",
-      subtitle: "The LLM knows the general rules of insurance – your premiums live only in your own knowledge base",
       demo: "Concept",
-      blocks: [
-        { type: "callout", eyebrow: "Customer asks", text: "\"My 2018 hatchback had one claim last year. Can I renew with **comprehensive** motor cover, and what will the premium be?\"" },
-        { type: "compare", size: 10.5, cols: [
-          { title: "LLM alone", color: "slate", items: [
-            "✓ Eligibility: knows general guidelines – valid RC and licence, vehicle age limits, a claim resets the no-claim bonus",
-            "✗ Premium: has never seen **your** rate card, so it guesses"
-          ] },
-          { title: "Internal KB (retrieved)", color: "coral", items: [
-            "Premium rate card by vehicle age, city and IDV",
-            "Claim loading and no-claim-bonus table",
-            "Underwriting rules and current offers",
-          ] },
-          { title: "LLM + RAG", color: "teal", items: [
-            "LLM reasons on eligibility from general knowledge",
-            "Retrieved rate-card chunks supply the actual numbers",
-            "Grounded answer that cites its source",
-          ] },
-        ] },
-        { type: "callout", style: "dark", text: "RAG = Retrieve the internal facts → Augment the prompt with them → Generate an answer that combines both" },
+      what: "An LLM knows general facts, but not your shop's own rules. RAG looks up your data first and puts it in the prompt.",
+      flow: [
+        { icon: "FaMagnifyingGlass", label: "Retriever" },
+        { icon: "FaPlus", label: "Add to prompt" },
+        { icon: "FaComment", label: "Generator (LLM)" },
       ],
+      why: [
+        "The LLM has never seen your return policy.",
+        "Without it, it guesses – confidently.",
+        "With it, it answers from facts, and can cite them.",
+      ],
+      exampleTitle: "Asha: \"Can I return the mouse I got on 20 Nov?\"",
+      trace:
+`LLM alone:
+  "Most shops allow 30 days..."   <- a guess
+
+Retriever:  searches our FAQ, finds
+  "Mice can be returned within
+   7 days of delivery."
+Generator:  the LLM answers from that:
+  "Only within 7 days of delivery,
+   so by 27 Nov."`,
+      terms: "RAG = **R**etrieve, **A**ugment the prompt, **G**enerate. This module builds the retriever; module 05 adds the generator.",
+      takeaway: "Look it up first, then answer.",
     },
     // ------------------------------------------- Embeddings -> ChromaDB, one e-commerce FAQ example
     // Numbers on these four slides are real: ChromaDB 1.1.1 defaults (all-MiniLM-L6-v2, HNSW, squared L2).
     {
+      kind: "explainer",
       title: "What Is a Vector Embedding?",
-      subtitle: "A list of numbers that captures what a sentence means – shown on an online shop's help-desk FAQ",
       demo: M + "04_1_chromadb_faq_store.py",
-      blocks: [
-        { type: "flow", d: 0.6, items: [
-          { icon: "FaComment", label: "A customer question", caption: "\"When will my order arrive?\"" },
-          { icon: "FaMicrochip", label: "Embedding model", caption: "all-MiniLM-L6-v2 – ChromaDB's default" },
-          { icon: "FaListOl", label: "A vector", caption: "384 numbers: [-0.06, -0.04, 0.03, …]" },
-        ] },
-        { type: "table", size: 10.5, widths: [3.2, 2.6, 1.6], head: ["FAQ question", "Its vector (first 3 of 384)", "Topic"], rows: [
-          ["When will my order arrive?", "[-0.06, -0.04, 0.03, …]", "shipping"],
-          ["What payment methods do you accept?", "[0.02, 0.04, 0.02, …]", "payments"],
-          ["How do I return a product?", "[-0.00, 0.00, 0.02, …]", "returns"],
-        ] },
-        { type: "callout", eyebrow: "The key idea", text: "Similar meaning → nearby vectors. \"Where is my parcel?\" shares almost no words with \"When will my order arrive?\" – but their vectors sit close together." },
+      split: [1, 1.1],
+      what: "An embedding model turns a sentence into a list of numbers that captures its meaning. Sentences that mean the same end up close together.",
+      flow: [
+        { icon: "FaComment", label: "A sentence" },
+        { icon: "FaMicrochip", label: "Embedding model" },
+        { icon: "FaListOl", label: "384 numbers" },
       ],
+      why: [
+        "Search by meaning, not by matching words.",
+        "\"Where is my parcel?\" finds \"When will my order arrive?\"",
+        "Our model: all-MiniLM-L6-v2, ChromaDB's default.",
+      ],
+      exampleTitle: "Our shop's FAQ (48 questions)",
+      trace:
+`"When will my order arrive?"
+   -> [-0.06, -0.04, 0.03, ...]   shipping
+"What payment methods do you accept?"
+   -> [ 0.02,  0.04, 0.02, ...]   payments
+"How do I return a product?"
+   -> [-0.00,  0.00, 0.02, ...]   returns
+
+(first 3 of 384 numbers each)`,
+      takeaway: "Similar meaning → nearby numbers.",
     },
     {
+      kind: "explainer",
       title: "Storing the FAQ in ChromaDB",
-      subtitle: "Each record keeps the question, its vector and the answer – only the question is embedded",
       demo: M + "04_1_chromadb_faq_store.py",
-      blocks: [
-        { type: "table", size: 10, widths: [0.5, 2.6, 1.9, 3.6], head: ["id", "document (embedded)", "embedding", "metadata (stored as is)"], rows: [
-          ["1", "When will my order arrive?", "[-0.06, -0.04, …]", "answer: \"Orders arrive in 3–5 business days…\"  ·  category: shipping"],
-          ["2", "What payment methods do you accept?", "[0.02, 0.04, …]", "answer: \"Cards, UPI, net banking, cash on delivery\"  ·  category: payments"],
-          ["3", "How do I return a product?", "[-0.00, 0.00, …]", "answer: \"Start a return within 7 days of delivery\"  ·  category: returns"],
-        ] },
-        { type: "cols", ratio: [1.35, 1], cols: [
-          [
-            { type: "code", code:
+      split: [1, 1.15],
+      what: "Each record holds an id, the question (which gets embedded) and extra details such as the answer and its category.",
+      flow: [
+        { icon: "FaPlus", label: "add()" },
+        { icon: "FaWandMagicSparkles", label: "Embedded for you" },
+        { icon: "FaDiagramProject", label: "Indexed" },
+      ],
+      why: [
+        "Only the question is embedded – that's what we search.",
+        "The answer rides along as metadata.",
+        "Each vector joins a fast search graph (HNSW).",
+      ],
+      exampleTitle: "The code",
+      code:
 `faq = client.create_collection("faq")
 faq.add(
     ids=["1", "2", "3"],
     documents=["When will my order arrive?", ...],
     metadatas=[{"answer": "Orders arrive in 3-5 ...",
                 "category": "shipping"}, ...],
-)` },
-          ],
-          [
-            { type: "icons", d: 0.34, size: 10.5, titleSize: 12, items: [
-              { icon: "FaWandMagicSparkles", title: "Embedding is automatic", text: "Chroma runs its default model on every document you add" },
-              { icon: "FaDiagramProject", title: "Indexed as you add", text: "Each vector joins an HNSW search graph" },
-            ] },
-          ],
-        ] },
-      ],
+)`,
+      terms: "**document** = the text that is embedded; **metadata** = stored as is.",
+      takeaway: "Embed the question; keep the answer alongside.",
     },
     // Added by hand in PowerPoint (2026-11); ported here so a rebuild keeps it.
     { kind: "image", title: "Hierarchical Navigable Small World (HNSW)", src: "hnsw_overview.png", box: { x: 0.05, y: 0.77, w: 9.9, h: 4.82 }, alt: "HNSW: a layered graph of neighbours for fast nearest-neighbour search" },
     {
+      kind: "explainer",
       title: "When a Customer Asks a Question",
-      subtitle: "The question goes through the same model; Chroma returns the closest stored question – and its answer",
       demo: M + "04_2_chromadb_faq_query.py",
-      blocks: [
-        { type: "callout", eyebrow: "Customer types", text: "\"My parcel hasn't come yet – where is it?\"" },
-        { type: "flow", d: 0.6, items: [
-          { icon: "FaMicrochip", label: "1. Embed the question", caption: "Same model → 384 numbers" },
-          { icon: "FaMagnifyingGlass", label: "2. Search the collection", caption: "Find the nearest stored question vectors" },
-          { icon: "FaBullseye", label: "3. Best match", caption: "\"When will my order arrive?\"" },
-          { icon: "FaReply", label: "4. Reply", caption: "Its answer from metadata – or hand it to an LLM to phrase the reply" },
-        ] },
-        { type: "code", code:
-`hits = faq.query(query_texts=["My parcel hasn't come yet - where is it?"],
-                 n_results=1)
-hits["metadatas"][0][0]["answer"]    # 'Orders arrive in 3-5 business days. ...'` },
+      split: [1, 1.15],
+      what: "The question goes through the same embedding model. Chroma returns the closest stored question – and its answer.",
+      flow: [
+        { icon: "FaMicrochip", label: "Embed it" },
+        { icon: "FaMagnifyingGlass", label: "Find nearest" },
+        { icon: "FaReply", label: "Return answer" },
       ],
+      why: [
+        "No words in common – still the right match.",
+        "Reply with the stored answer as is,",
+        "or hand it to an LLM to phrase a reply.",
+      ],
+      exampleTitle: "\"My parcel hasn't come yet – where is it?\"",
+      trace:
+`Distance (lower = closer)
+1.07  When will my order arrive?   <- best
+1.25  Can I change my delivery address?
+1.34  How do I return a product?
+1.92  What payment methods do you accept?
+
+Answer: "Orders arrive in 3-5 working days..."`,
+      terms: "In code: **faq.query(query_texts=[...], n_results=1)**. Default distance: squared L2.",
+      takeaway: "Same model for questions and records, then nearest wins.",
     },
     {
-      title: "How ChromaDB Finds the Best Match",
-      subtitle: "An HNSW index: hop through a graph of neighbours instead of comparing the query with every stored vector",
+      kind: "explainer",
+      title: "How ChromaDB Finds It Fast",
       demo: M + "04_2_chromadb_faq_query.py",
-      split: [1.1, 1],
-      left: [
-        { type: "steps", size: 10.5, gap: 0.1, items: [
-          { title: "Link each vector to its neighbours", text: "Done while adding: up to 16 links each, in a few layers – a sparse top layer, every vector at the bottom" },
-          { title: "Start at the top layer", text: "Hop to whichever neighbour is closer to the query" },
-          { title: "Drop a layer and repeat", text: "Long jumps first, then short, careful steps" },
-          { title: "Return the closest", text: "Ranked by distance; the top n_results come back" },
-        ] },
+      what: "Comparing a question with millions of records would be slow. Instead, Chroma hops through a graph of neighbours towards the closest one.",
+      flow: [
+        { icon: "FaPlaneDeparture", label: "Long jumps" },
+        { icon: "FaPersonWalking", label: "Short steps" },
+        { icon: "FaBullseye", label: "Closest" },
       ],
-      right: [
-        { type: "table", size: 10.5, widths: [3.2, 1.2], firstBold: false, head: ["Stored question", "Distance"], rows: [
-          ["**When will my order arrive?**", "**1.07**"],
-          ["Can I change my delivery address?", "1.25"],
-          ["How do I return a product?", "1.34"],
-          ["What payment methods do you accept?", "1.92"],
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "Query: \"My parcel hasn't come yet – where is it?\" Default metric: squared L2 distance – **lower = closer**." },
-        { type: "callout", eyebrow: "Approximate, by design", text: "HNSW skips most vectors, so it stays fast at millions of records – and almost always finds the true best match." },
+      whyTitle: "How it works",
+      why: [
+        "While adding: link each vector to ~16 neighbours, in layers.",
+        "Search: start at the sparse top layer, hop closer.",
+        "Drop a layer, repeat, return the closest.",
       ],
+      exampleTitle: "Approximate, on purpose",
+      trace:
+`Exact search:   compare with every record
+                slow at millions
+Graph search:   visit a few hundred
+                fast at millions,
+                almost always the true best`,
+      terms: "This index is **HNSW** (Hierarchical Navigable Small World).",
+      takeaway: "Hop through neighbours instead of checking everything.",
     },
     {
+      kind: "explainer",
       title: "Popular Embedding Models",
-      subtitle: "More dimensions can capture more nuance – at the cost of storage and speed",
-      demo: M + "04_3_chromadb_ollama_embeddings.py – MiniLM (384) vs nomic-embed-text (768)",
-      blocks: [
-        { type: "table", size: 10.5, widths: [2.2, 2.0, 3.4, 1.1], head: ["Model", "Provider", "Key features", "Dimensions"], rows: [
-          ["text-embedding-3-small", "OpenAI", "Fast and cost-effective; search and clustering", "1536"],
-          ["text-embedding-3-large", "OpenAI", "Highest quality semantic understanding", "3072"],
-          ["all-MiniLM-L6-v2", "Hugging Face", "Very fast and small; good for local use", "384"],
-          ["all-mpnet-base-v2", "Hugging Face", "Good balance of speed and accuracy", "768"],
-          ["bge-base-en-v1.5", "Hugging Face (BAAI)", "Strong general-purpose retrieval", "768"],
-          ["e5-base-v2", "Hugging Face (Microsoft)", "Strong for retrieval and Q&A", "768"],
-          ["nomic-embed-text", "Nomic (via Ollama)", "Runs locally with Ollama", "768"],
-        ] },
-        { type: "callout", eyebrow: "Rule", text: "Embed documents and queries with the same model – vectors from different models can't be compared. 04_3 shows the error you get." },
-      ],
-    },
-    {
-      title: "ChromaDB: CRUD and Metadata Filters",
-      subtitle: "The full help-desk FAQ – 48 questions from faq.csv, answers and categories as metadata",
-      demo: M + "04_4_chromadb_crud.py",
-      left: [
-        { type: "code", caption: "Create", code:
-`faq = client.create_collection("faq_all")
-faq.add(ids=ids,              # 48 rows of faq.csv
-        documents=questions,  # embedded
-        metadatas=metas)      # answer, category` },
-        { type: "code", caption: "Read, update, delete", code:
-`faq.get(ids=["9"])
-faq.get(where={"category": "payments"})
-faq.get(where_document={"$contains": "OTP"})
-faq.update(ids=["9"], metadatas=[new_meta])
-faq.delete(ids=["47"])` },
-      ],
-      right: [
-        { type: "code", caption: "Search by meaning + filter by metadata", code:
-`faq.query(query_texts=["How long does it take?"],
-          n_results=3,
-          where={"category": "returns"})` },
-        { type: "table", size: 10.5, widths: [2.0, 2.6], firstBold: false, head: ["\"How long does it take?\"", "Best match"], rows: [
-          ["No filter", "When will my order arrive?"],
-          ["where category = returns", "**When will I get my refund?**"],
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "A help widget on the Returns page already knows the context – the filter settles the ambiguity before ranking." },
-      ],
-    },
-    {
-      title: "Vector Databases Compared",
-      subtitle: "Same job – store vectors, find the nearest ones fast – packaged in different ways",
       demo: "Concept",
-      blocks: [
-        { type: "table", size: 10.5, widths: [1.2, 1.7, 2.6, 2.6], head: ["Store", "What it is", "Strengths", "Watch out for"], rows: [
-          ["ChromaDB", "Local / embedded DB", "Easiest start; documents + metadata + vectors together", "One index type (HNSW); one machine"],
-          ["FAISS", "Search library", "Many index types, compression, GPU; billions of vectors", "Vectors only – you store the text and metadata"],
-          ["Qdrant", "Open source + cloud", "Fast metadata filtering, simple API", "A server to run in production"],
-          ["Weaviate", "Open source + cloud", "Built-in hybrid (keyword + vector) search", "More setup"],
-          ["Milvus", "Open source + cloud", "Very large scale, many index types", "Needs real infrastructure"],
-          ["Pinecone", "Managed cloud", "No infrastructure; scales on demand", "Paid, cloud only"],
-        ] },
-        { type: "callout", eyebrow: "Common ground", text: "All of them search an index (most often HNSW) – none compares the query with every stored vector unless you ask for exact search." },
+      split: [1, 1.5],
+      what: "More numbers per sentence can capture more nuance – at the cost of storage and speed. Local models are free; API models cost per token.",
+      whyTitle: "One rule",
+      why: [
+        "Use the same model for your records and your questions.",
+        "Vectors from different models can't be compared.",
+        "04_3 shows the error you get if you mix them.",
       ],
+      exampleTitle: "Common choices",
+      right: [
+        { type: "table", size: 10, widths: [2.1, 1.6, 0.9], head: ["Model", "From", "Numbers"], rows: [
+          ["text-embedding-3-small", "OpenAI API", "1536"],
+          ["text-embedding-3-large", "OpenAI API", "3072"],
+          ["all-MiniLM-L6-v2", "sentence-transformers", "384"],
+          ["all-mpnet-base-v2", "sentence-transformers", "768"],
+          ["bge-base-en-v1.5", "BAAI (Hugging Face)", "768"],
+          ["nomic-embed-text", "Ollama (local)", "768"],
+        ] },
+      ],
+      takeaway: "Pick one model – and use it for everything.",
     },
     {
-      title: "ChromaDB or FAISS?",
-      subtitle: "Both find nearest neighbours through an index – one is a database, the other a search engine you build around",
-      demo: M + "04_5_faiss_search.py",
-      split: [1, 1.1],
-      left: [
-        { type: "compare", size: 10.5, cols: [
-          { title: "ChromaDB", color: "teal", items: [
-            "A database: stores documents, metadata and vectors",
-            "Embeds text for you; add, update, delete, where filters",
-            "One built-in index: HNSW",
-            "Returns documents and metadata",
-          ] },
-          { title: "FAISS", color: "navy", items: [
-            "A library: stores vectors only",
-            "Many indexes: exact Flat, IVF, HNSW, compressed PQ",
-            "GPU support; billions of vectors",
-            "Returns row numbers – you look up the text",
-          ] },
+      kind: "explainer",
+      title: "Local Model vs OpenAI Model",
+      demo: M + "04_3_two_embedding_models.py",
+      split: [1, 1.3],
+      what: "The same 48 questions go into two collections: one embedded by MiniLM on your laptop, one by OpenAI's API. Then we ask both the same question.",
+      flow: [
+        { icon: "FaLaptop", label: "MiniLM: 384" },
+        { icon: "FaCloud", label: "OpenAI: 1536" },
+      ],
+      whyTitle: "What we saw",
+      why: [
+        "Both put the same two answers on top.",
+        "Distances are on different scales – compare ranks, not numbers.",
+        "Mixing models fails straight away.",
+      ],
+      exampleTitle: "Our run: \"I want my money back\"",
+      trace:
+`MiniLM
+   0.46  My payment failed but money was deducted
+   0.50  When will I get my refund?
+OpenAI
+   1.04  My payment failed but money was deducted
+   1.06  When will I get my refund?
+
+MiniLM query against the OpenAI collection ->
+Collection expecting embedding with dimension
+of 1536, got 384`,
+      terms: "In code: **SentenceTransformerEmbeddingFunction** and **OpenAIEmbeddingFunction**, passed to **create_collection**.",
+      takeaway: "Start free and local; switch models only if quality needs it.",
+    },
+    {
+      kind: "explainer",
+      title: "Adding, Changing and Filtering",
+      demo: M + "04_4_chromadb_crud.py",
+      split: [1, 1.2],
+      what: "The full FAQ: 48 questions. Records can be read, updated and deleted – and searches can be narrowed by category.",
+      whyTitle: "Why filter?",
+      why: [
+        "\"How long does it take?\" is unclear on its own.",
+        "On the Returns page, we already know the topic.",
+        "No filter → shipping. Filter returns → refunds.",
+      ],
+      exampleTitle: "The code",
+      code:
+`faq.add(ids=ids, documents=questions, metadatas=metas)
+
+faq.get(ids=["9"])                           # read
+faq.get(where={"category": "payments"})
+faq.update(ids=["9"], metadatas=[new_meta])  # update
+faq.delete(ids=["47"])                       # delete
+
+faq.query(query_texts=["How long does it take?"],
+          n_results=3,
+          where={"category": "returns"})     # filter
+# -> "When will I get my refund?"`,
+      terms: "**where** filters on metadata; **where_document** filters on the text.",
+      takeaway: "Search by meaning, narrow by metadata.",
+    },
+    {
+      kind: "explainer",
+      title: "Vector Databases Compared",
+      demo: "Concept",
+      split: [1, 1.55],
+      what: "They all do the same job – store vectors and find the nearest ones fast. They differ in how they're packaged.",
+      whyTitle: "Pick by asking",
+      why: [
+        "Learning or prototyping? **ChromaDB**.",
+        "Huge scale or a GPU? **FAISS**.",
+        "No servers to run? **Pinecone**.",
+      ],
+      exampleTitle: "Six popular ones",
+      right: [
+        { type: "table", size: 10, widths: [1.1, 1.5, 2.6], head: ["Store", "What it is", "Known for"], rows: [
+          ["ChromaDB", "Local database", "Easiest start; text + metadata + vectors"],
+          ["FAISS", "Search library", "Many index types, GPU, billions of vectors"],
+          ["Qdrant", "Open source + cloud", "Fast metadata filters"],
+          ["Weaviate", "Open source + cloud", "Built-in hybrid search"],
+          ["Milvus", "Open source + cloud", "Very large scale"],
+          ["Pinecone", "Managed cloud", "No infrastructure, paid"],
         ] },
       ],
-      right: [
-        { type: "code", caption: "04_5_faiss_search.py (condensed)", code:
+      takeaway: "Same job, different packaging – start simple.",
+    },
+    {
+      kind: "explainer",
+      title: "ChromaDB or FAISS?",
+      demo: M + "04_5_faiss_search.py",
+      split: [1, 1.15],
+      what: "ChromaDB is a database: it embeds and stores text for you. FAISS is a search engine for vectors only – you do the rest.",
+      flow: [
+        { icon: "FaDatabase", label: "ChromaDB: all-in-one" },
+        { icon: "FaGears", label: "FAISS: vectors only" },
+      ],
+      why: [
+        "FAISS returns row numbers – you look up the text.",
+        "FAISS offers exact search, GPUs, compression.",
+        "Start with ChromaDB; move when you need more.",
+      ],
+      exampleTitle: "04_5_faiss_search.py (condensed)",
+      code:
 `embeddings = model.encode(questions)   # you embed
 index = faiss.IndexFlatL2(384)         # exact search
 index.add(embeddings)
 
 distances, rows = index.search(model.encode([query]), 3)
 for r in rows[0]:
-    print(FAQ[r]["answer"])            # you look it up` },
-        { type: "callout", eyebrow: "Rule of thumb", text: "Start with ChromaDB. Reach for FAISS when you need exact search, a GPU, or more vectors than fit in memory." },
-      ],
+    print(FAQ[r]["answer"])            # you look it up`,
+      takeaway: "Database vs toolkit – most projects start with the database.",
     },
     {
+      kind: "explainer",
       title: "Choosing a FAISS Index",
-      subtitle: "Trade accuracy for speed and memory – ChromaDB makes this choice for you: HNSW",
       demo: M + "04_5_faiss_search.py",
-      blocks: [
-        { type: "table", size: 10.5, widths: [1.5, 3.0, 1.3, 1.3, 2.1], head: ["Index", "How it searches", "Results", "Memory", "Use when"], rows: [
-          ["Flat", "Compares the query with every vector", "Exact", "Full vectors", "Up to ~100K vectors, or exact answers matter"],
-          ["IVF", "Clusters vectors first (needs training); searches only the nearest clusters", "Approximate", "Full vectors", "Millions of vectors"],
-          ["IVF + PQ", "IVF plus compressing each vector to a few bytes", "Approximate", "Very small", "More vectors than fit in RAM"],
-          ["HNSW", "Hops through a graph of neighbours – the same index ChromaDB uses", "Approximate", "Full vectors + links", "Fast, high-recall search; no training"],
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "04_5 builds `IndexFlatL2` and `IndexHNSWFlat(384, 32)` over the FAQ: the same top 3 for every query, and the same distances ChromaDB reported." },
+      split: [1, 1.6],
+      what: "FAISS lets you trade a little accuracy for speed and memory. ChromaDB makes this choice for you: HNSW.",
+      whyTitle: "Rule of thumb",
+      why: [
+        "Small data: **Flat** (exact).",
+        "Millions: **IVF** or **HNSW**.",
+        "More than fits in RAM: **IVF + PQ**.",
       ],
+      exampleTitle: "Four index types",
+      right: [
+        { type: "table", size: 10, widths: [0.95, 2.45, 1.4], head: ["Index", "How it searches", "Use when"], rows: [
+          ["Flat", "Compares with every vector – exact", "Up to ~100K"],
+          ["IVF", "Groups vectors, searches the nearest groups", "Millions"],
+          ["IVF + PQ", "IVF plus compressed vectors", "Doesn't fit in RAM"],
+          ["HNSW", "Hops through neighbours – like Chroma", "Fast, no training"],
+        ] },
+      ],
+      takeaway: "Exact when small; approximate when big.",
     },
     {
-      title: "Similarity Metrics",
-      subtitle: "Nearest-neighbour retrieval ranks stored vectors by how close they are to the query vector",
-      demo: M + "04_6_similarity_metrics.py",
-      blocks: [
-        { type: "cards", size: 11, codeSize: 10, items: [
-          { icon: "FaCompassDrafting", title: "Cosine similarity", lines: ["The angle between two vectors – ignores their length", "**Larger is better** (1 = same direction)"], code: "A·B / (‖A‖ ‖B‖)" },
-          { icon: "FaRulerHorizontal", title: "L2 (Euclidean) distance", lines: ["Straight-line distance between two points", "**Smaller is better** (0 = identical)"], code: "√ Σ (Aᵢ − Bᵢ)²" },
-          { icon: "FaArrowsLeftRight", title: "Dot product", lines: ["Alignment and magnitude together", "**Larger is better**; equals cosine for normalised vectors"], code: "Σ Aᵢ · Bᵢ" },
-        ] },
+      kind: "explainer",
+      title: "Three FAISS Indexes on the FAQ",
+      demo: M + "04_5_faiss_search.py",
+      split: [1, 1.35],
+      what: "The same 48 vectors go into Flat, IVF and HNSW. IVF must be trained first: it learns the groups.",
+      flow: [
+        { icon: "FaListOl", label: "Flat: all" },
+        { icon: "FaLayerGroup", label: "IVF: 2 of 4 groups" },
+        { icon: "FaDiagramProject", label: "HNSW: hops" },
       ],
+      whyTitle: "What we saw",
+      why: [
+        "Flat and HNSW agree.",
+        "IVF missed the true best match: it never looked in that group.",
+        "Search more groups (nprobe) = more accurate, slower.",
+      ],
+      exampleTitle: "Our run: \"My parcel hasn't come yet\"",
+      trace:
+`Flat  My package shows delivered but I did not...
+      How can I track my package?
+      When will my order arrive?
+IVF   How can I track my package?
+      When will my order arrive?
+      Is express delivery available?
+HNSW  same as Flat`,
+      terms: "In code: **IndexFlatL2**, **IndexIVFFlat** + **train()** + **nprobe**, **IndexHNSWFlat**. With only 48 vectors FAISS warns that IVF has too few points to train on.",
+      takeaway: "Approximate indexes can miss – measure before you trust them.",
+    },
+    {
+      kind: "explainer",
+      title: "Benchmark: Flat vs HNSW vs ChromaDB",
+      demo: M + "04_6_benchmark_faiss_chroma.py",
+      split: [1, 1.45],
+      what: "50,000 vectors of 384 numbers, 200 searches, top 5 each. Recall = how many of the true top 5 (from Flat) each index also found.",
+      flow: [
+        { icon: "FaHammer", label: "Build" },
+        { icon: "FaStopwatch", label: "Time searches" },
+        { icon: "FaBullseye", label: "Check recall" },
+      ],
+      whyTitle: "What we saw",
+      why: [
+        "HNSW: ~50× faster than Flat, 99% recall.",
+        "HNSW pays at build time – once.",
+        "ChromaDB adds storage, ids and metadata on top.",
+      ],
+      exampleTitle: "Our run (your numbers will differ)",
+      right: [
+        { type: "table", size: 10.5, widths: [1.3, 1.0, 1.35, 0.9], head: ["Index", "Build", "Search / query", "Recall"], rows: [
+          ["FAISS Flat", "0.01 s", "1.14 ms", "100%"],
+          ["FAISS HNSW", "1.08 s", "0.02 ms", "99%"],
+          ["ChromaDB", "6.26 s", "0.40 ms", "100%"],
+        ] },
+        { type: "text", size: 10.5, text: "**hnsw.efSearch = 64**: how many neighbours HNSW checks per search. Higher = more accurate, slower." },
+      ],
+      terms: "Pure random vectors make HNSW look bad (recall 18% in our first try): real embeddings come in groups, so the script makes grouped vectors.",
+      takeaway: "Small data: anything works. Millions: HNSW, and measure recall.",
+    },
+    {
+      kind: "explainer",
+      title: "Measuring \"Close\"",
+      demo: M + "04_7_similarity_metrics.py",
+      split: [1, 1.15],
+      what: "Three common ways to score how close two vectors are. Watch the direction: for some, bigger is better; for one, smaller is.",
+      flow: [
+        { icon: "FaCompassDrafting", label: "Cosine" },
+        { icon: "FaRulerHorizontal", label: "L2 distance" },
+        { icon: "FaArrowsLeftRight", label: "Dot product" },
+      ],
+      whyTitle: "In plain words",
+      why: [
+        "**Cosine:** same direction? Bigger = closer (max 1).",
+        "**L2:** straight-line distance. Smaller = closer (0 = same).",
+        "**Dot:** direction and length. Bigger = closer.",
+      ],
+      exampleTitle: "The formulas",
+      trace:
+`Cosine   A.B / (|A| |B|)
+L2       sqrt( sum (Ai - Bi)^2 )
+Dot      sum Ai * Bi
+
+For normalised vectors, cosine = dot.`,
+      takeaway: "Know whether your score means \"higher is closer\" or \"lower is closer\".",
     },
     // Added by hand in PowerPoint: a worked example of the three metrics.
     { kind: "image", full: true, src: "similarity_metrics_worked_example.png", alt: "Cosine, L2 and dot product worked out for two 3-D vectors" },
 
     // ---------------------------------------------------------------- retrieval quality
     {
-      title: "Chunking: Why and How",
-      subtitle: "We cannot send whole documents to the LLM – and we should not want to",
-      demo: "05_langchain/05_6_text_splitters.py",
-      split: [1, 1.5],
-      left: [
-        { type: "icons", d: 0.36, size: 11, items: [
-          { icon: "FaWindowMaximize", title: "Limited context window", text: "Even large windows fill up fast" },
-          { icon: "FaBolt", title: "Faster, cheaper responses", text: "Fewer tokens per call" },
-          { icon: "FaCubes", title: "Embedding limits", text: "Embedding models take less text than LLMs" },
-          { icon: "FaBullseye", title: "Better retrieval", text: "Small focused chunks match questions better" },
-        ] },
+      kind: "explainer",
+      title: "Cutting Documents into Pieces",
+      demo: "Concept",
+      split: [1, 1.45],
+      what: "We don't search or send whole documents. We cut them into small pieces (chunks) and work with the best few.",
+      why: [
+        "The context window fills up fast.",
+        "Fewer tokens = faster, cheaper calls.",
+        "Small, focused pieces match questions better.",
       ],
+      exampleTitle: "Ways to cut",
       right: [
-        { type: "table", size: 10, widths: [1.3, 2.5, 1.7], head: ["Strategy", "How it splits", "Best for"], rows: [
-          ["Fixed-size", "Every N characters or tokens; add overlap to avoid cutting ideas", "Quick prototypes"],
-          ["Sentence / paragraph", "At natural boundaries", "Articles, reports"],
-          ["Recursive", "Paragraph → sentence → clause until it fits", "**General RAG (most common)**"],
-          ["Document structure", "By headings and sections (#, ##)", "Manuals, Markdown"],
-          ["Semantic", "Where the meaning or topic changes", "High-quality enterprise RAG"],
+        { type: "table", size: 10, widths: [1.35, 2.3, 1.45], head: ["Strategy", "Cuts at", "Good for"], rows: [
+          ["Fixed-size", "Every N characters, with overlap", "Quick prototypes"],
+          ["Sentence", "Sentence or paragraph ends", "Articles, reports"],
+          ["Recursive", "Paragraph → sentence → word, until it fits", "**Most RAG**"],
+          ["Structure", "Headings and sections", "Manuals, Markdown"],
+          ["Semantic", "Where the topic changes", "High-quality RAG (module 05)"],
         ] },
       ],
+      terms: "This is called **chunking**. Overlap stops an idea being cut in half.",
+      takeaway: "Small, focused pieces find better answers.",
     },
     {
-      title: "Two-Stage Retrieval",
-      subtitle: "First cast a wide net, then put the best matches first",
-      demo: M + "04_7_reranking.py",
-      split: [1, 1.1],
-      left: [
-        { type: "steps", size: 11, items: [
-          { title: "Stage 1 – vector search", text: "ChromaDB returns 10 candidates. Goal: high **recall** – don't miss anything useful" },
-          { title: "Stage 2 – reranking", text: "A cross-encoder reads the question with each candidate's question and answer. Goal: high **precision** – best first" },
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "Reranker: mxbai-rerank-xsmall-v1, local, ~150 MB." },
+      kind: "explainer",
+      title: "Three Ways to Cut Our Policy",
+      demo: M + "04_9_chunking_strategies.py",
+      split: [1, 1.5],
+      what: "Our policy page, cut three ways into chunks of about 200 characters. Then one question is asked of each set.",
+      flow: [
+        { icon: "FaScissors", label: "Fixed" },
+        { icon: "FaGripLines", label: "Sentence" },
+        { icon: "FaLayerGroup", label: "Recursive" },
       ],
-      right: [
-        { type: "text", text: "**\"I want my money back\"**", size: 11.5 },
-        { type: "table", size: 10, widths: [2.3, 2.3], firstBold: false, head: ["Vector search order", "After reranking"], rows: [
-          ["My payment failed but money was deducted", "**When will I get my refund?**"],
-          ["When will I get my refund?", "My payment failed but money was deducted"],
-          ["Can I return an item I bought on sale?", "How is a COD refund paid?"],
-        ] },
-        { type: "callout", eyebrow: "Test it on your data", text: "For \"I bought shoes in the wrong size\" the same reranker demotes the right answer – check before you switch one on." },
+      whyTitle: "What we saw",
+      why: [
+        "Fixed cuts words in half.",
+        "Sentence and recursive keep whole sentences.",
+        "Recursive also keeps sections apart.",
       ],
+      exampleTitle: "Our run: \"How long is the warranty on a mouse?\"",
+      trace:
+`fixed      'warranty from delivery. Mice have a
+            6-month warranty ... Physical damage,
+            liquid damage and damage'
+sentence   'Mobiles and keyboards have a 1-year
+            warranty ... Mice have a 6-month
+            warranty from delivery. Manufacturing...'
+recursive  'Laptops have a 2-year warranty ...
+            Mice have a 6-month warranty from
+            delivery.'`,
+      terms: "In code: **CharacterTextSplitter(separator=\"\")** for fixed, a few lines of Python for sentences, **RecursiveCharacterTextSplitter** for recursive.",
+      takeaway: "Cut at natural boundaries – recursive is the usual default.",
     },
-    // Added by hand in PowerPoint.
-    { kind: "image", title: "Reranker", titleSize: 28, src: "reranker_bi_vs_cross_encoder.png", box: { x: 0, y: 0.68, w: 10, h: 4.27 } },
     // The deck's version of this slide was reworked by hand (a native-shape process diagram and a
     // "Fusion Options" box with equations). This reproduces its text; the layout is approximate.
     {
@@ -342,57 +496,157 @@ for r in rows[0]:
         ] },
       ],
     },
-    // Added by hand in PowerPoint: the 04_8 demo worked through by hand.
-    { kind: "image", full: true, src: "hybrid_search_worked_example.png", alt: "Hybrid search worked example: TF-IDF and embedding scores fused by weighted average and RRF" },
+    // Added by hand in PowerPoint: the 04_8 demo worked through by hand (made when 04_8 used TF-IDF).
+    { kind: "image", full: true, src: "hybrid_search_worked_example.png", alt: "Hybrid search worked example: keyword and embedding scores fused by weighted average and RRF" },
     {
-      title: "Inside 04_8_hybrid_search.py",
-      subtitle: "The 48 help-desk FAQs searched four ways – top answer for three customer questions",
+      kind: "explainer",
+      title: "Keyword Scores with BM25",
       demo: M + "04_8_hybrid_search.py",
-      blocks: [
-        { type: "flow", items: [
-          { icon: "FaFileCsv", label: "Load", caption: "faq.csv" },
-          { icon: "FaFont", label: "Keyword", caption: "TF-IDF over question + answer" },
-          { icon: "FaBrain", label: "Semantic", caption: "Embeddings of the questions" },
-          { icon: "FaScaleBalanced", label: "Fuse", caption: "Weighted average and RRF", color: "coral" },
-        ] },
-        { type: "table", size: 10, widths: [2.2, 2.0, 2.0, 1.9, 1.9], firstBold: false, head: ["Customer types", "Keyword only", "Semantic only", "50 / 50", "RRF"], rows: [
-          ["\"How do I cancel my order?\"", "✓ Cancel my order", "✓ Cancel my order", "✓", "✓"],
-          ["\"can I get a bill for my company\"", "✗ Return shipping", "✓ GST invoice", "✓", "✓"],
-          ["\"NEFT\"", "✓ COD refund", "✗ Card declined", "✓", "tie"],
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "RRF sees only ranks: for NEFT each method's #1 is missing from the other's top 10, so it ties. The weighted average uses how strong each match is." },
+      split: [1, 1.25],
+      what: "BM25 is the classic keyword score: it counts the query's words in each entry, and rare words count more.",
+      flow: [
+        { icon: "FaFont", label: "Split into words" },
+        { icon: "FaFilter", label: "Skip \"my\", \"for\"..." },
+        { icon: "FaCalculator", label: "Score each entry" },
       ],
+      whyTitle: "Good to know",
+      why: [
+        "We index question + answer.",
+        "\"NEFT\" appears in one entry, so it scores high.",
+        "Unknown words score 0.",
+      ],
+      exampleTitle: "The code",
+      code:
+`from rank_bm25 import BM25Okapi
+
+bm25 = BM25Okapi([words(row["question"] + " " + row["answer"])
+                  for row in FAQ])
+scores = bm25.get_scores(words("NEFT"))    # one score per entry`,
+      terms: "**BM25** = Best Matching 25, an improved TF-IDF. Our `words()` lower-cases, strips punctuation and skips very common words.",
+      takeaway: "BM25 is the \"keyword\" half of hybrid search.",
     },
     {
-      title: "Seeing Embeddings with UMAP",
-      subtitle: "Project hundreds of dimensions down to 2D while keeping neighbours close – spot clusters, overlaps and outliers",
-      demo: M + "04_9_umap_visualization.py",
-      blocks: [
-        { type: "flow", items: [
-          { icon: "FaFileLines", label: "48 FAQ questions", caption: "\"How do I return a product?\"" },
-          { icon: "FaCubes", label: "Embedding model", caption: "384-dimensional vectors" },
-          { icon: "FaCompress", label: "UMAP", caption: "Uniform Manifold Approximation and Projection", color: "coral" },
-          { icon: "FaChartLine", label: "Scatter plot", caption: "One point per question, coloured by category", color: "teal" },
-        ] },
-        { type: "callout", eyebrow: "Why it helps", text: "Humans can't picture 384 dimensions. On the FAQ map, payments, account and warranty questions form their own islands while some shipping and returns questions overlap – a quick sanity check before you trust retrieval." },
+      kind: "explainer",
+      title: "Hybrid Search on the FAQ",
+      demo: M + "04_8_hybrid_search.py",
+      split: [1, 1.5],
+      what: "The 48 FAQs searched four ways: keywords only (BM25), meaning only (embeddings), and two ways of combining them.",
+      flow: [
+        { icon: "FaFont", label: "Keyword" },
+        { icon: "FaBrain", label: "Meaning" },
+        { icon: "FaScaleBalanced", label: "Combine" },
       ],
+      whyTitle: "What we saw",
+      why: [
+        "Each misses what the other finds.",
+        "The 50/50 blend gets all three right.",
+        "RRF ties on NEFT – it sees ranks, not strengths.",
+      ],
+      exampleTitle: "Our run: top answer for three questions",
+      right: [
+        { type: "table", size: 9.5, widths: [1.55, 1.15, 1.15, 0.55, 0.65], firstBold: false, head: ["Customer types", "Keyword", "Meaning", "50/50", "RRF"], rows: [
+          ["\"How do I cancel my order?\"", "✓", "✓", "✓", "✓"],
+          ["\"a bill for my company\"", "✗ no match", "✓ GST invoice", "✓", "✓"],
+          ["\"NEFT\"", "✓ COD refund", "✗ Card declined", "✓", "✗ tie"],
+        ] },
+      ],
+      takeaway: "Keywords catch codes; meaning catches wording – use both.",
+    },
+    {
+      kind: "explainer",
+      title: "Seeing the Embeddings",
+      demo: M + "04_10_umap_visualization.py   (saves umap_faq.png)",
+      what: "Nobody can picture 384 dimensions. UMAP squeezes them down to 2D while keeping neighbours close, so you can plot them.",
+      flow: [
+        { icon: "FaFileLines", label: "48 questions" },
+        { icon: "FaCubes", label: "384 numbers each" },
+        { icon: "FaChartLine", label: "A 2D map" },
+      ],
+      why: [
+        "See clusters – topics that group well.",
+        "See overlaps – topics that get confused.",
+        "A quick sanity check before you trust search.",
+      ],
+      exampleTitle: "On our FAQ map",
+      trace:
+`warranty  - its own island
+account   - its own island
+payments  - mostly together
+shipping and orders - mixed together
+   (so expect some mix-ups there)`,
+      terms: "**UMAP** = Uniform Manifold Approximation and Projection.",
+      takeaway: "Plot your embeddings before you trust them.",
+    },
+    { kind: "image", title: "The FAQ Map", titleSize: 28, src: "umap_faq.png", box: { x: 1.2, y: 0.75, w: 7.6, h: 5.07 }, alt: "UMAP map of the 48 FAQ questions, coloured by category" },
+    {
+      kind: "explainer",
+      title: "Preview: Search Wide, Then Sort Carefully",
+      demo: M + "04_11_reranking.py   (more in module 14)",
+      split: [1, 1.2],
+      what: "Step 1: a fast vector search finds 10 candidates. Step 2: a slower, smarter model reads each one with the question and re-orders them.",
+      flow: [
+        { icon: "FaMagnifyingGlass", label: "Find 10 fast" },
+        { icon: "FaArrowDownWideShort", label: "Re-order" },
+        { icon: "FaTrophy", label: "Best first" },
+      ],
+      why: [
+        "Step 1 must not miss anything (recall).",
+        "Step 2 puts the best on top (precision).",
+        "Test it: for \"monthly instalments\" it got worse.",
+      ],
+      exampleTitle: "Our run: \"The keyboard I got has a stuck key\"",
+      trace:
+`Vector search order:
+ 1 How do I reset my password?    <- "key"
+ 2 How do I delete my account?
+ 3 I received the wrong item
+After re-ordering:
+ 1 I received a damaged product
+ 2 I received the wrong item`,
+      terms: "This is **reranking**. Our reranker: mxbai-rerank-xsmall-v1, local, ~150 MB.",
+      takeaway: "Cast a wide net, then put the best first – and test it on your data.",
+    },
+    // Added by hand in PowerPoint.
+    { kind: "image", title: "Reranker", titleSize: 28, src: "reranker_bi_vs_cross_encoder.png", box: { x: 0, y: 0.68, w: 10, h: 4.27 } },
+    // Practice on the second case study (WorldReads Library). No solution in the repo.
+    {
+      kind: "explainer",
+      title: "Exercise: Search the Library FAQ",
+      demo: "04_rag/04_12_exercise_library.py   (exercise – no solution given)",
+      split: [1, 1.15],
+      what: "Practise this module on our second case study: WorldReads Library – members, books, loans and fines (data in library_case/).",
+      whyTitle: "Your problems",
+      why: ["1. 16 FAQ questions in ChromaDB; answer three member questions.", "2. \"How long do I get?\" with and without a category filter.", "3. \"OPAC\": BM25 vs embeddings – which finds renewing?", "4. Chunk the rules; does one chunk hold the whole answer?"],
+      exampleTitle: "To get started",
+      trace:
+`cd 14_advanced/library_case
+python create_library_db.py      # once
+
+Members:  Emma Clarke, Daniel Brooks,
+          Aiko Tanaka, Leo Clarke (child)
+Today:    5 Dec 2026
+Emma:     Pride and Prejudice, due 24 Nov - overdue
+Rules:    library_rules.txt
+FAQ:      library_faq.csv (16 questions)`,
+      takeaway: "Try it yourself first – the starter file has the details.",
     },
     {
       kind: "summary",
       title: "Module 04 Summary",
       subtitle: "What you built",
       built: [
-        { tag: "chroma", title: "A help-desk FAQ in ChromaDB", text: "Store, query, CRUD and metadata filters" },
-        { tag: "faiss", title: "The same FAQ in FAISS", text: "Exact and HNSW indexes, same distances" },
-        { tag: "rerank", title: "Two-stage retrieval", text: "A local cross-encoder reorders the top 10" },
-        { tag: "hybrid", title: "Hybrid search", text: "TF-IDF + embeddings fused by weights and by RRF" },
+        { tag: "chroma", title: "The shop FAQ in ChromaDB", text: "Store, query, CRUD and metadata filters" },
+        { tag: "models", title: "Two embedding models", text: "Local MiniLM vs OpenAI text-embedding-3-small" },
+        { tag: "faiss", title: "FAISS indexes and a benchmark", text: "Flat, IVF, HNSW – speed vs recall" },
+        { tag: "chunks", title: "Three chunking strategies", text: "Fixed, sentence and recursive on our policy" },
+        { tag: "hybrid", title: "Hybrid search", text: "BM25 + embeddings, weighted and RRF" },
         { tag: "umap", title: "A map of the FAQ", text: "Question embeddings projected to 2D" },
       ],
       takeaways: [
         "Embeddings turn meaning into geometry",
         "Same embedding model for documents and queries",
         "ChromaDB is a database; FAISS is a toolkit of indexes",
-        "Recall first, then rerank for precision",
+        "Approximate indexes are fast – measure their recall",
         "Hybrid search covers what either method misses",
       ],
       next: "Module 05: LangChain Core",

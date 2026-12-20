@@ -1,4 +1,8 @@
-const MCP = "11_mcp_advanced/";
+// Ported from the hand-edited deck (2026-12-04): the .pptx is the final word, layouts here are close, not exact.
+// DEMO lines are written as on the deck (the command to run, from inside 11_mcp_advanced/).
+const intro = (text) => ({ type: "text", size: 13, text });
+const note = (items, size = 11.5) => ({ type: "callout", style: "note", size, text: items.map((t) => "•  " + t).join("\n") });
+const code = (c, size = 8.5, caption) => ({ type: "code", size, code: c, caption });
 
 module.exports = {
   section: "Module 11 – MCP Ecosystem Integrations",
@@ -7,256 +11,225 @@ module.exports = {
       kind: "opener",
       eyebrow: "Module 11",
       title: "MCP Ecosystem Integrations",
-      subtitle: "Ready-made MCP servers for databases, files, GitHub and browsers – and agents that use several at once",
+      subtitle: "Use MCP servers that others have written - and put your own server on the network",
       goals: [
-        { icon: "FaCubes", title: "Know where servers come from", text: "official, community and enterprise" },
-        { icon: "FaDatabase", title: "Use ready-made servers", text: "SQLite, filesystem, GitHub, Playwright" },
-        { icon: "FaDiagramProject", title: "Give MCP tools to agents", text: "LangChain, LangGraph and CrewAI" },
-        { icon: "FaServer", title: "Plan for production", text: "server layout, gateways, auth, monitoring" },
+        { icon: "FaCubes", title: "Know where servers come from", text: "the MCP team, companies, the community, you" },
+        { icon: "FaDatabase", title: "Use ready-made servers", text: "a database, files, a web browser" },
+        { icon: "FaDiagramProject", title: "Give ready-made tools to an agent", text: "two servers, one LangGraph agent, no tool code" },
+        { icon: "FaServer", title: "Put a server on the network", text: "HTTP, protected by a token" },
       ],
       agenda: [
-        "Official, community and enterprise servers",
-        "SQLite MCP server",
-        "Filesystem MCP server",
-        "GitHub MCP server: tokens and Claude Desktop",
-        "Playwright MCP server",
-        "MCP with LangChain and LangGraph",
-        "MCP with CrewAI",
-        "A two-server report pipeline",
-        "MCP in production",
+        "Where MCP servers come from",
+        "A database server: SQLite",
+        "A files server: one allowed folder",
+        "Two servers, one report",
+        "A browser server: Playwright",
+        "An agent with ready-made tools",
+        "Our server on the network",
+        "Calling it with a token",
       ],
     },
     {
       title: "Where MCP Servers Come From",
-      subtitle: "Before writing a server, check whether one already exists",
       demo: "Concept",
       blocks: [
-        { type: "cards", size: 10.5, items: [
-          { icon: "FaCertificate", title: "Official", tag: "Product owners", lines: ["Built by the product's creators or trusted organisations", "Filesystem, Git, Fetch", "github.com/modelcontextprotocol/servers"] },
-          { icon: "FaUsers", title: "Community", tag: "Open source", lines: ["Servers for popular services", "Google Drive, Slack, Notion, Jira, PostgreSQL, SQLite, Redis, flight search"] },
-          { icon: "FaBuilding", title: "Enterprise", tag: "Private", lines: ["Internal servers in front of company systems", "HR, CRM, ERP, customer database, banking"] },
-        ] },
+        intro("Before you write a server, check whether one already exists\nMost popular tools and services already have one"),
+        { type: "table", size: 11, widths: [1.5, 2.9, 2], headColor: "orange", head: ["Who writes it", "Examples", "In this course"], rows: [
+          ["The MCP team", "Filesystem, Fetch, SQLite", "11_1, 11_2, 11_3, 10_3"],
+          ["Product companies", "Playwright (Microsoft), GitHub, Tavily", "11_4, 10_9"],
+          ["The community", "Slack, Notion, PostgreSQL and many more", "-"],
+          ["You", "Our shop server", "10_8, 11_6"],
+        ], firstBold: false },
+        note([
+          "Find them: github.com/modelcontextprotocol/servers",
+          "A server is code that runs on your machine: read it before you trust it",
+          "Write your own server only for data nobody else has, like our shop",
+        ]),
       ],
     },
     {
-      title: "SQLite MCP Server",
-      subtitle: "A local, standard bridge between AI clients and a SQLite database",
-      demo: MCP + "11_1_sqlite_resource_mcp_client.py",
+      title: "A Database Server: SQLite",
+      demo: "python 11_1_sqlite_server.py",
+      blocks: [
+        intro("In 10_2 we wrote get_customer_orders ourselves\nHere the server is ready-made: pip install mcp-server-sqlite, start it, use it"),
+        code(
+`# Start the official server on our shop database (from 10_1)
+server = StdioServerParameters(command="mcp-server-sqlite", args=["--db-path", str(SHOP_DB)])
+
+# Ask which tools it offers, then use one
+tools = await session.list_tools()
+result = await session.call_tool("read_query", {"query": "SELECT ... WHERE c.name = 'Asha Rao'"})`),
+        note([
+          "Tools: read_query, write_query, create_table, list_tables, describe_table, append_insight",
+          "Asha Rao's orders: [{'product': 'Laptop', 'amount': 65000.0, ...}, {'product': 'Mouse', 'amount': 799.0, ...}]",
+          "We wrote no server code - only the SQL query",
+        ]),
+      ],
+    },
+    {
+      title: "A Files Server: One Allowed Folder",
+      demo: "python 11_2_filesystem_server.py",
+      blocks: [
+        intro("The official filesystem server works only inside the folder we give it: reports/\nIt runs with npx, so it needs Node.js"),
+        code(
+`# Start the server and allow only the reports/ folder
+server = StdioServerParameters(command="npx",
+           args=["-y", "@modelcontextprotocol/server-filesystem", str(REPORTS)])
+
+await session.call_tool("write_file", {"path": ".../reports/hello.md", "content": "# Hello from MCP"})
+await session.call_tool("read_text_file", {"path": ".../11_1_sqlite_server.py"})    # outside!`),
+        note([
+          "16 tools, e.g. read_text_file, write_file, edit_file, list_directory, search_files",
+          "Inside reports/: # Hello from MCP",
+          "Outside reports/: Access denied - path outside allowed directories",
+          "Give a server only the folder it needs",
+        ]),
+      ],
+    },
+    {
+      title: "Two Servers, One Report",
+      demo: "python 11_3_two_servers_report.py",
+      blocks: [
+        intro("No LLM here: our script reads from one server and writes with the other\nThe two servers never talk to each other"),
+        { type: "chain", size: 10.5, items: ["🗄️ shop.db", "🗄️ SQLite server", "📝 Our script", "📁 Filesystem server", "📄 Report"] },
+        code(
+`# Orders Report
+
+- Asha Rao: Laptop, Rs. 65,000 (Delivered)
+- Asha Rao: Mouse, Rs. 799 (Delivered)
+- Neha Patil: Keyboard, Rs. 2,499 (Delivered)
+- Rahul Sharma: Mobile, Rs. 24,999 (Shipped)`, 8.5, "reports/orders_report.md"),
+        note([
+          "MCP is not only for agents: a plain script can use servers too",
+          "Each server does one job; the script joins them",
+        ]),
+      ],
+    },
+    {
+      title: "A Browser Server: Playwright",
+      demo: "python 11_4_playwright_login.py",
+      blocks: [
+        intro("Microsoft's Playwright server turns a web browser into tools: open a page, fill in a form, click\nUseful for websites that have no API"),
+        code(
+`server = StdioServerParameters(command="npx", args=["-y", "@playwright/mcp@latest"])
+
+await session.call_tool("browser_navigate", {"url": LOGIN_PAGE})
+await session.call_tool("browser_fill_form", {"fields": [...username..., ...password...]})
+result = await session.call_tool("browser_click", {"target": "#submit-login", ...})`),
+        note([
+          "A browser window opens: you can watch it type and click",
+          "Wrong password -> logged in: False",
+          "Right password -> logged in: True",
+          "Needs Node.js (it runs with npx)",
+        ]),
+      ],
+    },
+    {
+      title: "An Agent With Ready-Made Tools",
+      demo: "python 11_5_langgraph_agent.py",
+      blocks: [
+        { type: "chain", size: 10, items: ["🤖 LangGraph agent", "🔌 MultiServerMCPClient", "🗄️ SQLite server", "🗄️ shop.db"] },
+        { type: "chain", size: 10, items: ["🤖 LangGraph agent", "🔌 MultiServerMCPClient", "📁 Filesystem server", "📁 reports/"], gapBefore: 0.08 },
+        { type: "text", size: 11.5, text: "**Request:** Look up Asha Rao's orders in the shop database, then write a short summary to reports/asha_orders.md" },
+        code(
+`22 tools from the two servers -> normal LangChain tools
+called read_query(SELECT * FROM orders WHERE customer_name = 'Asha Rao')  <- wrong guess
+called list_tables()
+called describe_table(orders)                                             <- learns the layout
+called read_query(SELECT * FROM customers WHERE name = 'Asha Rao')
+called read_query(SELECT * FROM orders WHERE customer_id = 1)
+called write_file(.../reports/asha_orders.md)`, 8, "Our run (it can differ a little)"),
+        note([
+          "We wrote no tools: the agent got all of them from the two servers",
+          "10_9 used the OpenAI Agents SDK, this is LangGraph: MCP tools work in any framework",
+        ], 11),
+      ],
+    },
+    {
+      title: "Our Server on the Network",
+      demo: "python 11_6_http_server_with_token.py      (leave it running)",
+      blocks: [
+        intro("So far every server ran on our own machine (stdio)\nIn production it runs somewhere else and is reached over HTTP, so it must check who is calling"),
+        code(
+`class CheckToken(TokenVerifier):
+    async def verify_token(self, token):
+        if token == TOKEN:
+            return AccessToken(token=token, client_id="shop-client", scopes=[])
+        return None                                   # -> 401 Unauthorized
+
+mcp = FastMCP("Shop Orders", token_verifier=CheckToken(), auth=AuthSettings(...),
+              stateless_http=True)
+mcp.run(transport="streamable-http")                  # http://localhost:8000/mcp`),
+        note([
+          "Every request must carry the header  Authorization: Bearer <token>",
+          "The SDK checks it before any tool runs; the tool itself is the same as 10_2",
+          "The demo token is in the code. In production a login server hands out tokens (OAuth2, e.g. Scalekit)",
+        ]),
+      ],
+    },
+    {
+      title: "Calling It With a Token",
+      demo: "python 11_7_http_client.py      (with 11_6 running)",
+      blocks: [
+        intro("Wrong token first, then the right one"),
+        code(
+`reply = httpx.post(URL, headers={"Authorization": "Bearer guess-123"}, json={})
+
+headers = {"Authorization": "Bearer shop-demo-token"}
+async with httpx.AsyncClient(headers=headers) as http:
+    async with streamable_http_client(URL, http_client=http) as (read, write, _):
+        ...  session.call_tool("get_customer_orders", {"customer_name": "Asha Rao"})`, 8),
+        note([
+          "Wrong token -> 401 {'error': 'invalid_token', 'error_description': 'Authentication required'}",
+          "Right token -> [{'id': 101, 'product': 'Laptop', ...}, {'id': 102, 'product': 'Mouse', ...}]",
+        ], 11),
+        { type: "table", size: 10.5, widths: [1.2, 4.2], headColor: "orange", head: ["Before going live", "How"], rows: [
+          ["Package it", "One Docker image per server (module 18)"],
+          ["Many users", "Several copies behind a load balancer (stateless_http makes this easy)"],
+          ["Real logins", "Tokens from a login server (OAuth2), not one shared token"],
+          ["Logs", "Record every tool call: who, what, when"],
+        ], firstBold: false },
+      ],
+    },
+    // Practice on the second case study (WorldReads Library). No solution in the repo.
+    {
+      kind: "explainer",
+      title: "Exercise: Ready-Made Servers on library.db",
+      demo: "11_mcp_advanced/11_8_exercise_library.py   (exercise – no solution given)",
       split: [1, 1.15],
-      left: [
-        { type: "steps", size: 10.5, items: [
-          { title: "Launch the server", text: "Pointed at one database file" },
-          { title: "ClientSession.initialize()", text: "The MCP handshake" },
-          { title: "list_tools()", text: "Discover what the server offers – nothing hard-coded" },
-          { title: "Call the tools", text: "No connection or cursor handling in the client" },
-        ] },
-      ],
-      right: [
-        { type: "tiles", cols: 1, size: 10.5, titleSize: 11.5, items: [
-          { icon: "FaTable", title: "create_table", text: "Run DDL to create tables" },
-          { icon: "FaPen", title: "write_query", text: "INSERT, UPDATE, DELETE" },
-          { icon: "FaMagnifyingGlass", title: "read_query", text: "SELECT statements" },
-          { icon: "FaListUl", title: "list_tables / describe_table", text: "Enumerate tables; inspect columns" },
-        ] },
-      ],
-    },
-    {
-      title: "Filesystem MCP Server",
-      subtitle: "Safe, scoped access to local files – no custom file-handling code in the client",
-      demo: MCP + "11_2_filesystem_mcp_client.py",
-      split: [1, 1.1],
-      left: [
-        { type: "icons", d: 0.38, size: 11, items: [
-          { icon: "FaFolderOpen", title: "Allowed roots", text: "The server starts with one or more allowed directories as arguments" },
-          { icon: "FaLock", title: "Sandboxed", text: "Every operation stays inside those roots" },
-          { icon: "FaBan", title: "Outside paths are rejected", text: "No arbitrary filesystem access", color: "coral" },
-        ] },
-      ],
-      right: [
-        { type: "text", text: "**Tools exposed**", size: 12 },
-        { type: "chain", size: 10, items: ["read_file", "read_multiple_files", "write_file", "edit_file", "create_directory", "list_directory", "move_file", "search_files", "get_file_info", "list_allowed_directories"] },
-      ],
-    },
-    {
-      title: "GitHub MCP Server",
-      subtitle: "Runs in Docker; two fine-grained tokens keep the read-only and write demos apart",
-      demo: MCP + "11_3_github_mcp_readonly_client.py, 11_4_github_mcp_write_client.py",
-      split: [1, 1.1],
-      left: [
-        { type: "code", caption: ".env", code:
-`GITHUB_READONLY_TOKEN=github_pat_...
-GITHUB_WRITE_TOKEN=github_pat_...
-GITHUB_DEMO_OWNER=<your user>
-GITHUB_DEMO_REPO=mcp-demo-sandbox` },
-        { type: "compare", size: 10, cols: [
-          { title: "Read-only token", color: "navy", items: ["Repository access: Public repositories (read-only)"] },
-          { title: "Write token", color: "coral", items: ["Only the sandbox repo; Contents + Issues: read & write"] },
-        ] },
-      ],
-      right: [
-        { type: "steps", size: 10, gap: 0.06, titleSize: 11, items: [
-          { title: "Profile photo → Settings → Developer settings" },
-          { title: "Personal access tokens → Fine-grained tokens" },
-          { title: "Generate new token; name it, e.g. mcp-readonly-demo" },
-          { title: "Short expiry – 7 to 30 days is plenty for a demo" },
-          { title: "Choose the repository access shown on the left" },
-          { title: "Generate, and copy it now – it is shown only once" },
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "Docker Desktop must be running." },
-      ],
-    },
-    {
-      title: "Managing a Repository from Claude Desktop",
-      subtitle: "The same Docker image, registered in Claude Desktop – then you manage the repo in plain English",
-      demo: "Claude Desktop  ·  config pattern from " + MCP + "11_3_github_mcp_readonly_client.py",
-      split: [1.2, 1],
-      left: [
-        { type: "code", caption: "claude_desktop_config.json", code:
-`{
-  "mcpServers": {
-    "github": {
-      "command": "docker",
-      "args": ["run", "-i", "--rm",
-               "-e", "GITHUB_PERSONAL_ACCESS_TOKEN",
-               "ghcr.io/github/github-mcp-server",
-               "stdio", "--toolsets=repos,issues"],
-      "env": {"GITHUB_PERSONAL_ACCESS_TOKEN":
-              "github_pat_..."}
-    }
-  }
-}` },
-      ],
-      right: [
-        { type: "steps", size: 10.5, gap: 0.08, items: [
-          { title: "Use the write token", text: "Scoped to the sandbox repo only" },
-          { title: "Restart Claude Desktop", text: "The GitHub tools appear in the tools menu" },
-          { title: "\"List the open issues in mcp-demo-sandbox\"", text: "Claude calls list_issues" },
-          { title: "\"Add CHANGELOG.md, then open an issue\"", text: "Claude asks before each write tool" },
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "Add \"--read-only\" to the args for a browse-only setup." },
-      ],
-    },
-    {
-      title: "Playwright MCP Server",
-      subtitle: "Browser automation as tools: open pages, click, fill forms, navigate, read what's on screen",
-      demo: MCP + "11_5_playwright_mcp_gold_price_client.py, 11_6_playwright_mcp_login_demo_client.py",
-      blocks: [
-        { type: "compare", size: 11, cols: [
-          { title: "11_5 – gold price", color: "navy", items: ["`browser_navigate` to goldprice.org", "`browser_wait_for`, then `browser_find` with a price pattern", "The price exists only as rendered page content – no API"] },
-          { title: "11_6 – login demo", color: "teal", items: ["`browser_fill_form` on a public QA practice site", "`browser_click` to log in", "`browser_find` checks for success or the error message"] },
-        ] },
-        { type: "callout", eyebrow: "Why it matters", text: "Microsoft's official @playwright/mcp server (run with npx). Here the client calls the tools directly; give the same tools to an agent and it can use web UIs like a person." },
-      ],
-    },
-    {
-      title: "MCP Tools in LangChain and LangGraph",
-      subtitle: "MultiServerMCPClient turns every server's tools into ordinary LangChain tools",
-      demo: MCP + "11_7_langchain_…_tools.py, 11_7_2_…_flask.py, 11_8_langgraph_agent_mcp_tools.py",
-      split: [1.25, 1],
-      left: [
-        { type: "code", caption: "11_8_langgraph_agent_mcp_tools.py (condensed)", code:
-`client = MultiServerMCPClient({
-    "crypto": {"transport": "stdio",
-               "command": sys.executable,
-               "args": [".../crypto_mcp_server.py"]},
-    "forex":  {"transport": "stdio",
-               "command": sys.executable,
-               "args": [".../forex_mcp_server.py"]},
-})
+      what: "Practise this module on our second case study: WorldReads Library – members, books, loans and fines (data in library_case/).",
+      whyTitle: "Your problems",
+      why: ["1. The official SQLite server: find today's overdue loans.", "2. Write reports/overdue_2026-12-05.md with the filesystem server.", "3. Let a LangGraph agent do the same; compare the files.", "4. What changes to serve 10_10 over HTTP with a token?"],
+      exampleTitle: "To get started",
+      trace:
+`cd 14_advanced/library_case
+python create_library_db.py      # once
 
-tools = await client.get_tools()
-agent = create_react_agent(model=llm, tools=tools)
-await agent.ainvoke({"messages": [{"role": "user",
-    "content": "Price of ethereum in USD, and in INR?"}]})` },
-      ],
-      right: [
-        { type: "steps", size: 10.5, items: [
-          { title: "Two servers, one agent", text: "Crypto prices and exchange rates" },
-          { title: "get_tools()", text: "Discovers and wraps every tool" },
-          { title: "The agent chains them", text: "ETH in USD → USD to INR" },
-          { title: "Same tools, two runtimes", text: "11_7 runs its own bind_tools loop; 11_8 a LangGraph ReAct agent; 11_7_2 adds a Flask UI" },
-        ] },
-      ],
-    },
-    {
-      title: "MCP Tools in CrewAI",
-      subtitle: "The same two servers, wrapped as CrewAI tools by a small hand-written bridge",
-      demo: MCP + "11_9_crewai_mcp_tools.py",
-      split: [1.25, 1],
-      left: [
-        { type: "code", caption: "11_9_crewai_mcp_tools.py (condensed)", code:
-`def mcp_tool_to_crewai(script, mcp_tool) -> BaseTool:
-    class MCPTool(BaseTool):
-        name: str = mcp_tool.name
-        description: str = mcp_tool.description
-        args_schema = schema_to_model(mcp_tool.inputSchema)
-
-        def _run(self, **kwargs) -> str:
-            return asyncio.run(
-                call_mcp_tool(script, mcp_tool.name, kwargs))
-    return MCPTool()
-
-analyst = Agent(role="Crypto Price Analyst",
-                tools=load_tools(),   # all MCP tools
-                llm="gpt-4o-mini", ...)
-Crew(agents=[analyst], tasks=[task]).kickoff()` },
-      ],
-      right: [
-        { type: "steps", size: 10.5, items: [
-          { title: "list_tools() on each server", text: "Crypto prices and exchange rates" },
-          { title: "One BaseTool per MCP tool", text: "Name, description and an args schema built from the JSON input schema" },
-          { title: "_run() → call_tool()", text: "CrewAI calls tools synchronously, so the async MCP call runs in asyncio.run()" },
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "crewai-tools[mcp] ships the same bridge as MCPServerAdapter." },
-      ],
-    },
-    {
-      title: "A Two-Server Report Pipeline",
-      subtitle: "Query a database through one MCP server, write the report through another – no LLM needed",
-      demo: MCP + "11_10_sqlite_to_filesystem_report_pipeline.py",
-      blocks: [
-        { type: "flow", items: [
-          { icon: "FaFileCsv", label: "Superstore CSV", caption: "A sample of real Kaggle orders, cleaned with pandas" },
-          { icon: "FaDatabase", label: "SQLite MCP server", caption: "Four read_query aggregates: category, region, top products, yearly trend" },
-          { icon: "FaGears", label: "The client script", caption: "Formats the results into a report", color: "coral" },
-          { icon: "FaFolderOpen", label: "Filesystem MCP server", caption: "write_file into the sandboxed reports/ folder", color: "teal" },
-        ] },
-        { type: "callout", eyebrow: "The point", text: "The two servers never talk to each other – the client composes them. MCP is useful for plain orchestration too, not only for agents." },
-      ],
-    },
-    {
-      title: "MCP in Production",
-      subtitle: "What changes when MCP servers serve real users",
-      demo: MCP + "authentication/version_1 → version_2 → version_3",
-      blocks: [
-        { type: "tiles", cols: 3, items: [
-          { icon: "FaSitemap", title: "One server or many", text: "Specialised servers are easier to secure and scale" },
-          { icon: "FaScaleBalanced", title: "Load balancing", text: "Several instances behind one endpoint" },
-          { icon: "FaDocker", title: "Containers", text: "Package each server as an image" },
-          { icon: "FaDoorOpen", title: "API gateway", text: "One front door, rate limits, routing" },
-          { icon: "FaKey", title: "Authentication", text: "OAuth2 tokens, not shared secrets" },
-          { icon: "FaChartLine", title: "Monitoring and logging", text: "Every tool call recorded" },
-        ] },
-        { type: "text", size: 11, color: "slate", text: "The authentication folder steps a Tavily search server from no auth → a static bearer token → real OAuth2 tokens from Scalekit." },
-      ],
+Members:  Emma Clarke, Daniel Brooks,
+          Aiko Tanaka, Leo Clarke (child)
+Today:    5 Dec 2026
+Emma:     Pride and Prejudice, due 24 Nov - overdue
+Rules:    library_rules.txt
+FAQ:      library_faq.csv (16 questions)`,
+      takeaway: "Try it yourself first – the starter file has the details.",
     },
     {
       kind: "summary",
       title: "Module 11 Summary",
       subtitle: "What you built",
       built: [
-        { tag: "11_1", title: "Database and files", text: "SQLite and filesystem servers from a client" },
-        { tag: "11_3", title: "GitHub", text: "Read-only and write access with scoped tokens" },
-        { tag: "11_5", title: "A browser", text: "Playwright reading prices and logging in" },
-        { tag: "11_8", title: "Agents with MCP tools", text: "Crypto + forex servers in one ReAct agent" },
-        { tag: "11_9", title: "A crew with MCP tools", text: "The same servers as CrewAI tools" },
+        { tag: "11_1", title: "A database server", text: "The official SQLite server on our shop.db" },
+        { tag: "11_3", title: "Two servers, one report", text: "SQLite reads, the filesystem server writes" },
+        { tag: "11_4", title: "A browser server", text: "Playwright logs in to a practice site" },
+        { tag: "11_5", title: "An agent with MCP tools", text: "LangGraph over two ready-made servers" },
+        { tag: "11_6", title: "A server on the network", text: "HTTP, protected by a token" },
       ],
       takeaways: [
-        "Reuse official and community servers first",
-        "Scope access: allowed roots, fine-grained tokens",
-        "The client composes servers; servers stay independent",
-        "MCP tools plug into LangChain, LangGraph and CrewAI",
-        "Production needs gateways, auth and monitoring",
+        "Check for a ready-made server before writing one",
+        "Give a server only what it needs: one folder, one database",
+        "A plain script can join servers; no LLM needed",
+        "MCP tools work in any agent framework",
+        "A server on the network must check every caller",
       ],
       next: "Module 12: Deep Agents – Reflection, Planning and Memory",
     },

@@ -4,7 +4,7 @@ requests==2.34.2
 
 # LLM provider SDKs
 openai==2.44.0
-tiktoken==0.9.0  # OpenAI tokenizer, used by 14_advanced/03_llm_examples/03_10_tiktoken_tokenization_example.py
+tiktoken==0.9.0  # OpenAI tokenizer, used by 14_advanced/03_llm_examples/03_10_counting_tokens.py
 ollama==0.6.2
 google-generativeai==0.8.6
 cohere==7.0.5
@@ -25,8 +25,8 @@ google-adk==2.3.0
 phidata==2.7.10
 
 # Guardrails
-nemoguardrails==0.24.0  # NVIDIA NeMo Guardrails, used by 14_advanced/16_guardrails; bumps click to 8.5.0
-presidio-analyzer==2.2.364  # Microsoft Presidio, used by 14_advanced/16_guardrails/16_3_presidio.py; also needs `python -m spacy download en_core_web_lg` once (not a pip dependency)
+nemoguardrails==0.24.0  # NVIDIA NeMo Guardrails; bumps click to 8.5.0 (14_advanced/16_guardrails runs in its own venv, see its requirements.txt)
+presidio-analyzer==2.2.364  # Microsoft Presidio, used by 14_advanced/19_capstone/warranty_returns/19_5_guardrails.py; also needs a spaCy model (`python -m spacy download en_core_web_lg`) once
 presidio-anonymizer==2.2.364
 
 # LangChain / LangGraph ecosystem (pinned to the pre-1.0 line since the
@@ -45,7 +45,9 @@ langchain-chroma==0.2.6
 langchain-ollama==0.3.10
 langchain-tavily==0.2.17
 tavily-python==0.7.26
-google-search-results==2.4.2  # SerpApi client, used for real Google Flights data (14_advanced/08_langgraph_cycles_HIL_persistence/08_5_parallel_trip_planner_send_api.py)
+ddgs==9.16.1  # DuckDuckGo search, used by langchain-community's DuckDuckGoSearchRun (14_advanced/06_langchain_agents)
+wikipedia==1.4.0  # used by langchain-community's WikipediaQueryRun (14_advanced/06_langchain_agents)
+google-search-results==2.4.2  # SerpApi client, used by the SerpApi search demos (e.g. 15_real/research_agent_tools_serp.py)
 langgraph==0.6.11
 langgraph-checkpoint==3.0.1  # must stay <4.0.0 for langgraph 0.6.11 compat, and >=3.0.1 for langgraph-cli[inmem]'s langgraph-api (Studio dev server) to run at all
 langgraph-checkpoint-sqlite==3.0.3  # matching 3.x line; langgraph-checkpoint-sqlite 2.0.11 called JsonPlusSerializer.dumps(), removed in langgraph-checkpoint 3.x
@@ -55,10 +57,10 @@ langfuse==4.13.0
 langchain-google-genai==2.0.8  # pinned below latest (like langchain-core) since 2.1.x+ needs google-ai-generativelanguage>=0.7, which conflicts with google-generativeai==0.8.6's hard pin of 0.6.15; 3.0.0+ needs langchain-core>=1.0
 
 # Observability / tracing
-opentelemetry-api==1.42.1  # used by 14_advanced/17_Monitoring_Evaluation_and_Fine_Tuning/17_1_opentelemetry_langgraph.py
+opentelemetry-api==1.42.1  # used by 14_advanced/17_Monitoring_Evaluation_and_Fine_Tuning/17_1_tracing_with_jaeger.py
 opentelemetry-sdk==1.42.1
-opentelemetry-exporter-otlp-proto-http==1.42.1  # OTLP/HTTP exporter, used by 14_advanced/17_Monitoring_Evaluation_and_Fine_Tuning/17_2_jaeger_trace_waterfall.py to ship spans to a local Jaeger container
-prometheus-client==0.21.1  # used by 14_advanced/17_Monitoring_Evaluation_and_Fine_Tuning/17_3_prometheus_metrics_agent.py to expose a /metrics endpoint for a local Prometheus container to scrape
+opentelemetry-exporter-otlp-proto-http==1.42.1  # OTLP/HTTP exporter, used by 14_advanced/17_Monitoring_Evaluation_and_Fine_Tuning/17_1_tracing_with_jaeger.py to ship spans to a local Jaeger container
+prometheus-client==0.21.1  # used by 14_advanced/17_Monitoring_Evaluation_and_Fine_Tuning/17_2_prometheus_metrics_agent.py to expose a /metrics endpoint for a local Prometheus container to scrape
 
 # MCP
 mcp==1.28.1
@@ -72,7 +74,7 @@ faiss-cpu==1.14.3
 qdrant-client==1.18.0
 pinecone==9.1.0
 sentence-transformers==5.6.0
-rank-bm25==0.2.2  # sparse/keyword retriever used by 14_advanced/14_agentic_rag_graph_rag/14_9_hybrid_search.py
+rank-bm25==0.2.2  # BM25 keyword retriever used by 17_problems/RAG/1_pdf_headers_footers_cleanup.py and 16_PGP-Agentic/code/session_8/8_6_hybrid_search.py
 llama-index==0.14.23
 llama-index-vector-stores-chroma==0.5.5
 umap-learn==0.5.12
@@ -107,7 +109,7 @@ lime==0.2.0.1
 joblib==1.5.3
 matplotlib==3.11.0
 datasets==5.0.0
-peft==0.21.0  # LoRA adapters, used by 14_advanced/17_Monitoring_Evaluation_and_Fine_Tuning/17_4_lora_sentiment_finetuning.py
+peft==0.21.0  # LoRA adapters, used by 14_advanced/17_Monitoring_Evaluation_and_Fine_Tuning/17_6_lora_finetuning.py
 accelerate==1.15.0  # required by transformers.Trainer, used by the same script
 yfinance==1.5.1
 polars==1.40.1  # fast Parquet scans over the 37M-row AMFI NAV file, used by 6_mcp/mf_nav/mf_nav_server.py

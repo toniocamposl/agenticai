@@ -1,108 +1,51 @@
-import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
-warnings.filterwarnings("ignore", category=PendingDeprecationWarning)
-warnings.filterwarnings("ignore", category=FutureWarning)
+# Three kinds of prompt template:
+#   1. blanks to fill in          {persona}, {question}
+#   2. a slot for chat history    MessagesPlaceholder
+#   3. some blanks filled early   .partial()
 
-import sys
-from datetime import date
 from dotenv import load_dotenv
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.messages import HumanMessage, AIMessage
 from langchain_core.output_parsers import StrOutputParser
+from langchain_openai import ChatOpenAI
 
 load_dotenv(override=True)
 
-# LLM output can contain emoji - reconfigure stdout to UTF-8 so printing
-# doesn't crash on Windows' default console codepage (cp1252).
-sys.stdout.reconfigure(encoding="utf-8")
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
-# Pick the chat model: "google" (Gemini, free tier) or "openai" (gpt-4o-mini).
-# Everything below works the same with either - that's the point of LangChain.
-PROVIDER = "google"
-
-if PROVIDER == "openai":
-    from langchain_openai import ChatOpenAI
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-else:
-    from langchain_google_genai import ChatGoogleGenerativeAI
-    llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0)
-
-# -----------------------------
-# 1. ChatPromptTemplate
-# A fixed sequence of role/content pairs with {variables} filled in at
-# invoke time. This is the basic building block every chain starts from.
-# -----------------------------
-print("=" * 70)
-print("1. ChatPromptTemplate - fixed structure, variables filled at invoke time")
-print("=" * 70)
-
-basic_prompt = ChatPromptTemplate.from_messages([
-    ("system", "You are a {tone} assistant who explains things simply."),
-    ("human", "Explain {topic} in one sentence."),
+# Step 1: blanks to fill in
+print("--- 1. Blanks to fill in ---")
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "You are {persona} at an online electronics shop. Answer in one sentence."),
+    ("human", "{question}"),
 ])
+chain = prompt | llm | StrOutputParser()
+print(chain.invoke({"persona": "a friendly support agent", "question": "Do you deliver to Pune?"}))
 
-basic_chain = basic_prompt | llm | StrOutputParser()
-result = basic_chain.invoke({"tone": "cheerful", "topic": "photosynthesis"})
-print(f"Answer: {result}")
+# See exactly what was sent to the model
+for message in prompt.format_messages(persona="a friendly support agent", question="Do you deliver to Pune?"):
+    print(f"  [{message.type}] {message.content}")
 
-# format_messages() shows exactly what gets sent to the LLM, without calling it
-print("\nActual messages sent:")
-for m in basic_prompt.format_messages(tone="cheerful", topic="photosynthesis"):
-    print(f"  [{m.type}] {m.content}")
-
-# -----------------------------
-# 2. MessagesPlaceholder
-# Reserves a spot in the template for a variable-length LIST of messages -
-# typically prior conversation turns - instead of a single {variable}.
-# -----------------------------
-print("\n" + "=" * 70)
-print("2. MessagesPlaceholder - inserting chat history into the template")
-print("=" * 70)
-
-history_prompt = ChatPromptTemplate.from_messages([
-    ("system", "You are a helpful assistant. Keep answers short."),
+# Step 2: a slot for the chat history
+print("\n--- 2. A slot for the chat history ---")
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "You are a support agent at an online electronics shop. Keep answers short."),
     MessagesPlaceholder(variable_name="history"),
     ("human", "{question}"),
 ])
-
-chat_history = [
-    HumanMessage(content="My name is Atul."),
-    AIMessage(content="Nice to meet you, Atul!"),
+history = [
+    HumanMessage("Hi, I'm Asha. I bought a mouse, order 102."),
+    AIMessage("Hello Asha! How can I help with order 102?"),
 ]
+chain = prompt | llm | StrOutputParser()
+print(chain.invoke({"history": history, "question": "What did I buy, and what is my order number?"}))
 
-history_chain = history_prompt | llm | StrOutputParser()
-result = history_chain.invoke({"history": chat_history, "question": "What is my name?"})
-print(f"Answer: {result}")
-
-print("\nActual messages sent:")
-for m in history_prompt.format_messages(history=chat_history, question="What is my name?"):
-    print(f"  [{m.type}] {m.content}")
-
-# -----------------------------
-# 3. Partial templates
-# .partial() freezes some variables ahead of time so callers only need to
-# supply the ones that actually change per call. Frozen values can be a
-# fixed value, or a zero-arg callable that's re-evaluated on every call
-# (useful for things like "today's date").
-# -----------------------------
-print("\n" + "=" * 70)
-print("3. Partial templates - freezing some variables before invoke time")
-print("=" * 70)
-
-partial_prompt = ChatPromptTemplate.from_messages([
-    ("system", "Today's date is {today}. You are a {tone} assistant."),
+# Step 3: fill some blanks early
+print("\n--- 3. Fill some blanks early ---")
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "You are {persona} at an online electronics shop. Answer in one sentence."),
     ("human", "{question}"),
 ])
-
-# Freeze "tone" to a fixed value, and "today" to a callable evaluated at call time
-frozen_prompt = partial_prompt.partial(
-    tone="formal",
-    today=lambda: date.today().isoformat(),
-)
-
-print(f"Original input variables: {partial_prompt.input_variables}")
-print(f"Remaining input variables after partial(): {frozen_prompt.input_variables}")
-
-partial_chain = frozen_prompt | llm | StrOutputParser()
-result = partial_chain.invoke({"question": "What is today's date, and can you confirm your tone?"})
-print(f"\nAnswer: {result}")
+warranty_expert = prompt.partial(persona="the warranty expert")   # persona is fixed from now on
+chain = warranty_expert | llm | StrOutputParser()
+print(chain.invoke({"question": "What does a warranty usually not cover?"}))

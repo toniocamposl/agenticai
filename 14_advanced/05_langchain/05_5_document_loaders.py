@@ -1,66 +1,55 @@
-import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
-warnings.filterwarnings("ignore", category=PendingDeprecationWarning)
-warnings.filterwarnings("ignore", category=FutureWarning)
+# A loader reads a source and returns Documents: the text plus a few details (metadata).
+# One loader per kind of source - five examples, all about our shop:
+#   PDF, web page, CSV, Notion export, and a custom loader we write ourselves.
 
 import os
-
-# WebBaseLoader warns if this isn't set, since some sites use it to identify
-# well-behaved scrapers vs. bots.
-os.environ.setdefault("USER_AGENT", "agenticai-course-demo/1.0")
-
-from typing import List
+from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 from langchain_community.document_loaders import (
-    PyPDFLoader,
-    WebBaseLoader,
-    CSVLoader,
-    NotionDirectoryLoader,
-)
+    PyPDFLoader, WebBaseLoader, CSVLoader, NotionDirectoryLoader)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-def show(label: str, docs: List[Document], preview_chars: int = 150) -> None:
-    print(f"\n{'=' * 70}")
-    print(f"{label} - {len(docs)} document(s) loaded")
-    print("=" * 70)
-    for i, doc in enumerate(docs[:3], start=1):
-        preview = doc.page_content.strip().replace("\n", " ")[:preview_chars]
-        print(f"{i}. metadata={doc.metadata}")
-        print(f"   content: {preview}...")
+# Step 1: a PDF - one Document per page
+print("--- 1. PDF ---")
+docs = PyPDFLoader(os.path.join(BASE_DIR, "shop_policies.pdf")).load()
+print("Documents:", len(docs))
+print("Page 1 starts:", docs[0].page_content[:60])
+print("Details:", docs[0].metadata["title"], "- page", docs[0].metadata["page_label"])
 
-# -----------------------------
-# 1. PDF Loader
-# Splits a PDF into one Document per page, with page number in metadata.
-# Reuses the Principles-of-Data-Science.pdf already used in 9_general/rag.
-# -----------------------------
-pdf_path = os.path.join(BASE_DIR, "..", "..", "9_general", "rag", "Principles-of-Data-Science.pdf")
-pdf_docs = PyPDFLoader(pdf_path).load()
-show("1. PyPDFLoader", pdf_docs)
+# Step 2: a web page - one Document for the page
+print("\n--- 2. Web page ---")
+docs = WebBaseLoader("https://en.wikipedia.org/wiki/Computer_mouse").load()
+print("Documents:", len(docs), "- title:", docs[0].metadata["title"])
+print("Characters:", len(docs[0].page_content))
 
-# -----------------------------
-# 2. Web Loader
-# Fetches a live web page and strips it down to its text content via
-# BeautifulSoup. One Document per URL by default.
-# -----------------------------
-web_docs = WebBaseLoader(["https://en.wikipedia.org/wiki/Artificial_intelligence"]).load()
-show("2. WebBaseLoader", web_docs)
+# Step 3: a CSV file - one Document per row (the FAQ from module 04)
+print("\n--- 3. CSV ---")
+docs = CSVLoader(os.path.join(BASE_DIR, "..", "04_rag", "faq.csv")).load()
+print("Documents:", len(docs))
+print("First row:", docs[0].page_content.replace("\n", " | "))
 
-# -----------------------------
-# 3. CSV Loader
-# One Document per ROW, with each column rendered as "column: value" text
-# and the row's column values also kept in metadata.
-# documents.csv sits next to this script: 100 short texts (finance, sports, tech ...).
-# -----------------------------
-csv_path = os.path.join(BASE_DIR, "documents.csv")
-csv_docs = CSVLoader(csv_path).load()
-show("3. CSVLoader", csv_docs)
+# Step 4: a folder of pages exported from Notion - one Document per page
+print("\n--- 4. Notion export ---")
+docs = NotionDirectoryLoader(os.path.join(BASE_DIR, "shop_wiki")).load()
+print("Documents:", len(docs))
+for doc in docs:
+    print("  -", os.path.basename(doc.metadata["source"]))
 
-# -----------------------------
-# 4. Notion Loader
-# Reads every .md file out of a directory (this is the format Notion's
-# "Export as Markdown" produces) - one Document per page.
-# -----------------------------
-notion_path = os.path.join(BASE_DIR, "sample_notion_export")
-notion_docs = NotionDirectoryLoader(notion_path).load()
-show("4. NotionDirectoryLoader", notion_docs)
+
+# Step 5: our own loader - the product FAQ from module 10, one Document per product
+print("\n--- 5. Custom loader ---")
+class ProductFAQLoader(BaseLoader):
+    def __init__(self, path):
+        self.path = path
+
+    def lazy_load(self):
+        text = open(self.path, encoding="utf-8").read()
+        for block in text.strip().split("\n\n"):           # products are separated by a blank line
+            first_line = block.splitlines()[0]
+            yield Document(page_content=block, metadata={"source": self.path, "heading": first_line})
+
+docs = ProductFAQLoader(os.path.join(BASE_DIR, "..", "10_mcp", "data", "product_faq.txt")).load()
+print("Documents:", len(docs))
+for doc in docs:
+    print("  -", doc.metadata["heading"])

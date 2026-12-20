@@ -12,294 +12,479 @@ module.exports = {
       goals: [
         { icon: "FaLink", title: "Compose chains with LCEL", text: "prompt | llm | parser, and the Runnables behind the pipe" },
         { icon: "FaMemory", title: "Add conversation memory", text: "buffer, summary and vector-store memory; persistence" },
-        { icon: "FaBook", title: "Build a RAG pipeline", text: "loaders, splitters, embeddings, retrievers" },
-        { icon: "FaEye", title: "Observe and combine", text: "callbacks, and one retriever over many sources" },
+        { icon: "FaBook", title: "Build a RAG pipeline", text: "over the shop's policy PDF: load, split, retrieve" },
+        { icon: "FaEye", title: "Watch and combine", text: "callbacks, and one search over many sources" },
       ],
       agenda: [
         "LangChain overview; LCEL and Runnables",
         "Prompt templates and output parsers",
-        "Conversation memory, session and persistent",
+        "Conversation memory: buffer, summary, vector store",
         "Document loaders and text splitters",
-        "The RAG pipeline end to end",
-        "Retriever types, with a worked example",
+        "The RAG pipeline over a PDF",
+        "Retrievers: multi-query, compression",
         "Callbacks",
         "Combining several retrievers",
-        "Hands-on: Q&A bot over PDFs",
       ],
     },
     {
+      kind: "explainer",
       title: "LangChain at a Glance",
-      subtitle: "An open-source framework for building applications on top of LLMs",
       demo: LCEL,
-      left: [
-        { type: "icons", d: 0.38, items: [
-          { icon: "FaBoxOpen", title: "Core packages", text: "langchain, langchain-core, langchain-community, plus one per provider (langchain-openai, langchain-ollama, …)" },
-          { icon: "FaComments", title: "Building blocks", text: "Models, prompts, output parsers, retrievers, tools – all interchangeable" },
-          { icon: "FaLink", title: "LCEL", text: "Connect the blocks with the pipe operator: `prompt | llm | parser`" },
-        ] },
+      split: [1, 1.05],
+      what: "LangChain is an open-source toolkit of parts for LLM apps – models, prompts, parsers, retrievers, tools – that plug together.",
+      flow: [
+        { icon: "FaFileLines", label: "prompt" },
+        { icon: "FaRobot", label: "llm" },
+        { icon: "FaFilter", label: "parser" },
       ],
+      why: [
+        "Swap one part without rewriting the rest.",
+        "Join parts with a pipe: prompt | llm | parser.",
+        "One package per provider: langchain-openai…",
+      ],
+      exampleTitle: "How LangChain grew up",
       right: [
-        { type: "text", text: "**How LangChain evolved**", size: 12 },
-        { type: "table", size: 10.5, widths: [1.3, 1.7, 1.3], head: ["Generation", "Architecture", "Status"], rows: [
-          ["Early", "LLMChain", "Legacy"],
-          ["Intermediate", "SequentialChain", "Legacy"],
-          ["Modern", "LCEL (Runnables)", "**Recommended**"],
-          ["Agentic", "LangGraph", "**Complex workflows**"],
+        { type: "table", size: 10.5, widths: [1.3, 1.7, 1.5], head: ["When", "Style", "Today"], rows: [
+          ["Early", "LLMChain", "Old – skip it"],
+          ["Middle", "SequentialChain", "Old – skip it"],
+          ["Now", "Pipes (LCEL)", "**Use this**"],
+          ["Agents", "LangGraph", "**Complex flows**"],
         ] },
       ],
+      terms: "The pipe style is called **LCEL** (LangChain Expression Language); each part is a **Runnable**.",
+      takeaway: "Small parts, joined with a pipe.",
     },
     // Made by hand in PowerPoint: chain objects (LLMChain) vs Runnables composed with LCEL.
     { kind: "image", title: "LCEL: Everything Is a Runnable", titleSize: 28, src: "lcel_chain_objects_vs_runnables.png", box: { x: 0.34, y: 0.85, w: 9.32, h: 4.26 }, demo: LCEL },
     {
+      kind: "explainer",
       title: "Three Kinds of Prompt Template",
-      subtitle: "Fill in variables, slot in the chat history, or freeze some values ahead of time",
-      demo: M + "05_1_prompt_templates.py  (PROVIDER = \"google\" or \"openai\")",
-      blocks: [
-        { type: "cards", size: 10.5, codeSize: 7.5, items: [
-          { icon: "FaComments", title: "ChatPromptTemplate", tag: "Variables", lines: ["Role/content messages; each `{variable}` is filled in at invoke time"],
-            code: `prompt = (ChatPromptTemplate
-  .from_messages([
-    ("system", "… {tone} …"),
-    ("human", "… {topic} …"),
-  ]))
-chain.invoke({"tone": "cheerful",
-  "topic": "photosynthesis"})` },
-          { icon: "FaClockRotateLeft", title: "MessagesPlaceholder", tag: "Chat history", lines: ["Reserves a slot for a LIST of messages – usually the earlier turns"],
-            code: `prompt = (ChatPromptTemplate
-  .from_messages([
-    ("system", "…"),
-    MessagesPlaceholder(
-      variable_name="history"),
-    ("human", "{question}"),
-  ]))
-chain.invoke({
-  "history": chat_history,
-  "question": "What is my name?"})` },
-          { icon: "FaLock", title: "Partial template", tag: "Pre-filled", lines: ["`.partial()` freezes some variables now; a callable runs again on every call"],
-            code: `frozen = prompt.partial(
-  tone="formal",
-  today=lambda:
-    date.today().isoformat())
-# callers pass only {question}
-chain = frozen | llm | parser
-chain.invoke({"question": "…"})` },
-        ] },
+      demo: M + "05_1_prompt_templates.py",
+      split: [1, 1.15],
+      what: "A prompt template is text with blanks. LangChain fills the blanks when you call it.",
+      whyTitle: "Three kinds",
+      why: [
+        "**Blanks:** {persona} and {question}, filled on every call.",
+        "**MessagesPlaceholder:** a slot for the chat history.",
+        "**.partial():** fill some blanks now, the rest later.",
       ],
+      exampleTitle: "05_1 (parts 1 and 3)",
+      code:
+`prompt = ChatPromptTemplate.from_messages([
+    ("system", "You are {persona} at an online "
+               "electronics shop. Answer in one sentence."),
+    ("human", "{question}"),
+])
+chain = prompt | llm | StrOutputParser()
+chain.invoke({"persona": "a friendly support agent",
+              "question": "Do you deliver to Pune?"})
+# -> Yes, we do deliver to Pune!
+
+warranty_expert = prompt.partial(persona="the warranty expert")`,
+      terms: "Part 2: with Asha's two earlier messages in the slot, the bot answers \"You purchased a mouse, and your order number is 102.\"",
+      takeaway: "Write the prompt once; fill the blanks on every call.",
     },
     {
+      kind: "explainer",
       title: "Three Output Parsers",
-      subtitle: "Turn the LLM's text into what your code needs: a string, a dict or a validated object",
-      demo: M + "05_2_output_parsers.py  (PROVIDER = \"google\" or \"openai\")",
-      blocks: [
-        { type: "cards", size: 10.5, codeSize: 7.5, items: [
-          { icon: "FaFont", title: "StrOutputParser", tag: "Plain text", lines: ["Pulls the text out of the LLM's message – chatbots, summaries"],
-            code: `chain = (prompt | llm
-         | StrOutputParser())
-result = chain.invoke({"question":
-  "What is the capital of Japan?"})
-type(result)   # str` },
-          { icon: "FaCode", title: "JsonOutputParser", tag: "A dict", lines: ["Asks for JSON and parses it into a dict – the LLM decides the shape"],
-            code: `parser = JsonOutputParser()
-prompt = prompt.partial(
-  format_instructions=parser
-    .get_format_instructions())
-chain = prompt | llm | parser
-result = chain.invoke(
-  {"city": "Tokyo"})
-result["population"]  # a dict` },
-          { icon: "FaShieldHalved", title: "PydanticOutputParser", tag: "Validated object", lines: ["Checks the JSON against your schema – raises instead of returning bad data"],
-            code: `class CityInfo(BaseModel):
-  name: str
-  country: str
-  population: int
-  famous_for: list[str]
-
-parser = PydanticOutputParser(
-  pydantic_object=CityInfo)
-result = chain.invoke(
-  {"city": "Paris"})
-result.population  # typed` },
-        ] },
+      demo: M + "05_2_output_parsers.py",
+      split: [1, 1.2],
+      what: "The model always replies with text. A parser turns it into what your code needs: a string, a dictionary, or a checked object.",
+      flow: [
+        { icon: "FaFont", label: "String" },
+        { icon: "FaCode", label: "Dict" },
+        { icon: "FaShieldHalved", label: "Checked object" },
       ],
+      why: [
+        "**StrOutputParser** – just the text.",
+        "**JsonOutputParser** – a dict; the model picks the keys.",
+        "**PydanticOutputParser** – your fields and types, or an error.",
+      ],
+      exampleTitle: "Our run: Asha's email, three ways",
+      trace:
+`1. Asha Rao requests a refund for a faulty
+   wireless mouse from order 102.
+2. {'customer_name': 'Asha Rao',
+    'product': 'wireless mouse',
+    'order_number': '102'}         <- text
+3. customer='Asha Rao' order_id=102
+   amount=799 wants='refund'       <- an int`,
+      terms: "For 3 we wrote **class Complaint(BaseModel)** with customer: str, order_id: int, amount: int, wants: str.",
+      takeaway: "Pick the parser by what your code does next.",
     },
 
     // ---------------------------------------------------------------- memory
     {
-      title: "Conversation Memory Types",
-      subtitle: "Six turns: a laptop purchase, returns, a dead battery, delivery, a replacement, support",
+      kind: "explainer",
+      title: "Three Kinds of Memory",
       demo: M + "05_3_memory_types.py",
-      blocks: [
-        { type: "cards", size: 10.5, items: [
-          { icon: "FaListUl", title: "Buffer memory", tag: "Stores everything", lines: ["Sends the entire conversation – all six turns – to the LLM every time", "**Simple**, but grows without limit"] },
-          { icon: "FaCompress", title: "Summary memory", tag: "Stores a summary", lines: ["\"Customer bought a laptop with a battery problem, asked about returns and delivery, now wants a replacement and support.\"", "**Compact**, loses detail"] },
-          { icon: "FaMagnifyingGlass", title: "Vector-store memory", tag: "Stores meaning", lines: ["\"How do I replace my laptop?\" → retrieves turns 5, 2 and 3 – the most **relevant**, not the most recent", "**Scales** to long histories"] },
-        ] },
+      split: [1, 1.2],
+      what: "The model forgets everything between calls. So we send it some of the past chat – but how much, and which part?",
+      flow: [
+        { icon: "FaListUl", label: "Buffer" },
+        { icon: "FaCompress", label: "Summary" },
+        { icon: "FaMagnifyingGlass", label: "Vector store" },
       ],
+      why: [
+        "**Buffer:** every message; grows without limit.",
+        "**Summary:** short, but loses detail.",
+        "**Vector store:** only the past messages that match.",
+      ],
+      exampleTitle: "Our run: \"Which order was the faulty product in?\"",
+      trace:
+`Buffer (6 messages):
+  "The faulty product was in order 102."
+Summary: "Asha Rao inquired about a wireless
+  mouse order... the mouse stopped clicking"
+  "I don't have access to specific order
+   details."        <- the number was lost
+Vector store: recalled 2 messages
+  "The faulty product was in order 102."`,
+      terms: "Built from **InMemoryChatMessageHistory**, one LLM call, and **InMemoryVectorStore**.",
+      takeaway: "Send what you can afford – all, a summary, or the relevant bits.",
     },
     {
-      title: "Persistent Memory",
-      subtitle: "Session memory lives only while the app runs; persistent memory survives restarts",
-      demo: M + "05_4_persistent_chatbot.py",
-      blocks: [
-        { type: "flow", items: [
-          { icon: "FaGear", label: "System instruction", caption: "Who the assistant is" },
-          { icon: "FaClockRotateLeft", label: "Previous conversation", caption: "Loaded from the database" },
-          { icon: "FaComment", label: "Current question", caption: "This turn's input" },
-          { icon: "FaMicrochip", label: "LLM", caption: "Answers with full context" },
-          { icon: "FaDatabase", label: "Save the turn", caption: "Written back for next time" },
-        ] },
-        { type: "compare", size: 11, cols: [
-          { title: "Session memory", color: "slate", items: ["Kept in RAM", "Lost when the program stops", "Fine for a single chat"] },
-          { title: "Persistent memory", color: "teal", items: ["Kept in a database (e.g. SQLite)", "Survives restarts – multi-turn across days", "Needed for real assistants"] },
+      kind: "explainer",
+      title: "Old Names, New Way",
+      demo: "Concept",
+      split: [1, 1.6],
+      what: "Older LangChain had ready-made memory classes. They are deprecated: today you build memory from small parts, or let LangGraph keep it (module 08).",
+      whyTitle: "Why the change",
+      why: [
+        "The old classes hid what was sent.",
+        "They didn't fit the pipe (LCEL).",
+        "You'll still see them in old blogs.",
+      ],
+      exampleTitle: "Old class → what we use",
+      right: [
+        { type: "table", size: 10, widths: [2.3, 2.7], head: ["Old (deprecated)", "Today"], rows: [
+          ["ConversationBufferMemory", "InMemoryChatMessageHistory"],
+          ["ConversationSummaryMemory", "One LLM call that summarises"],
+          ["VectorStoreRetrieverMemory", "A vector store of past messages"],
+          ["ConversationChain", "prompt | llm + RunnableWithMessageHistory"],
+          ["Saving to a database", "SQLChatMessageHistory (05_4)"],
         ] },
       ],
+      takeaway: "Same ideas, smaller parts.",
+    },
+    {
+      kind: "explainer",
+      title: "An LCEL Chain with Memory",
+      demo: M + "05_4_persistent_chatbot.py  (run it twice)",
+      split: [1, 1.15],
+      what: "Memory in RAM is lost when the program stops. This chain saves every message to a SQLite file and loads it back next time.",
+      flow: [
+        { icon: "FaDatabase", label: "Load history" },
+        { icon: "FaRobot", label: "Answer" },
+        { icon: "FaFloppyDisk", label: "Save the turn" },
+      ],
+      why: [
+        "Chats continue across days.",
+        "A restart or crash loses nothing.",
+        "Each session id gets its own history.",
+      ],
+      exampleTitle: "Our run",
+      trace:
+`Run 1:  Messages saved from earlier runs: 0
+  Asha: Hi, I'm Asha Rao. My mouse from
+        order 102 stopped clicking.
+  Asha: Can I get it replaced?
+Run 2:  Messages saved from earlier runs: 4
+  Asha: Remind me: which order was my
+        problem about, and what was wrong?
+  Bot:  Your issue was with order 102, where
+        your mouse stopped clicking.`,
+      terms: "In code: **RunnableWithMessageHistory(prompt | llm, get_history, ...)** + **SQLChatMessageHistory**.",
+      takeaway: "Save every turn; load it back next time.",
     },
 
     // ---------------------------------------------------------------- RAG pipeline
     {
-      title: "Document Loaders and Text Splitters",
-      subtitle: "Turn files into Document objects, then into chunks small enough to embed",
-      demo: M + "05_5_document_loaders.py, " + M + "05_6_text_splitters.py",
-      blocks: [
-        { type: "cards", size: 10.5, codeSize: 8.5, items: [
-          { icon: "FaFileImport", title: "Document loaders", lines: ["Read a source and return Document objects (text + metadata)", "One format = one loader: PyPDFLoader, WebBaseLoader, CSVLoader, NotionDirectoryLoader …", "PyPDFLoader returns **one Document per page**"],
-            code: `loader = PyPDFLoader("banking.pdf")
-documents = loader.load()` },
-          { icon: "FaScissors", title: "Text splitters", lines: ["**RecursiveCharacterTextSplitter** tries paragraph → newline → sentence → space → character, keeping sentences whole", "**SemanticChunker** asks \"does the topic change here?\" using embeddings instead of counting characters"] },
-        ] },
+      kind: "explainer",
+      title: "Five Document Loaders",
+      demo: M + "05_5_document_loaders.py",
+      split: [1, 1.15],
+      what: "A loader reads a source and returns Documents: the text plus details (metadata) such as the file name or page number.",
+      flow: [
+        { icon: "FaFilePdf", label: "Source" },
+        { icon: "FaFileImport", label: "Loader" },
+        { icon: "FaFileLines", label: "Documents" },
       ],
-    },
-    {
-      title: "The RAG Pipeline, End to End",
-      subtitle: "Index once, then answer many questions",
-      demo: M + "05_7_rag_pipeline.py  (LOCAL = True runs it all on Ollama)",
-      blocks: [
-        { type: "text", text: "**Indexing** – done once, or when documents change", size: 11.5, color: "teal" },
-        { type: "flow", gapBefore: 0.1, items: [
-          { icon: "FaFilePdf", label: "Documents", caption: "PDF, Word, web, CSV, DB" },
-          { icon: "FaFileImport", label: "Loader", caption: "→ Document objects" },
-          { icon: "FaScissors", label: "Splitter", caption: "→ small chunks" },
-          { icon: "FaCubes", label: "Embeddings", caption: "→ vectors" },
-          { icon: "FaDatabase", label: "Vector DB", caption: "Chroma, FAISS, Pinecone" },
-        ] },
-        { type: "text", text: "**Answering** – for every user question", size: 11.5, color: "coral" },
-        { type: "flow", gapBefore: 0.1, items: [
-          { icon: "FaUser", label: "Question", caption: "From the user", color: "coral" },
-          { icon: "FaCubes", label: "Embed it", caption: "Same embedding model", color: "coral" },
-          { icon: "FaMagnifyingGlass", label: "Retriever", caption: "Top-k similar chunks", color: "coral" },
-          { icon: "FaFileLines", label: "Prompt", caption: "Context + question", color: "coral" },
-          { icon: "FaMicrochip", label: "LLM", caption: "Grounded answer", color: "coral" },
-        ] },
+      why: [
+        "One loader per kind of source.",
+        "Metadata travels with each piece – handy for citing.",
+        "No loader for your format? Write one: lazy_load().",
       ],
-    },
-    {
-      title: "Retrievers",
-      subtitle: "The bridge between the vector database and the LLM – only the relevant chunks reach the prompt",
-      demo: M + "05_8_retrievers.py",
-      blocks: [
-        { type: "table", size: 10, widths: [2.0, 5.2], head: ["Retriever", "What it does"], rows: [
-          ["VectorStoreRetriever", "Embeds the query and returns the most similar chunks – the default"],
-          ["MultiQueryRetriever", "An LLM writes several versions of the question, retrieves for each, merges the results"],
-          ["ContextualCompression", "Retrieves candidates, then a compressor or reranker keeps only the relevant parts"],
-          ["SelfQueryRetriever", "An LLM splits the question into a semantic query plus metadata filters"],
-          ["ParentDocumentRetriever", "Matches on small child chunks, returns the larger parent for more context"],
-          ["MultiVectorRetriever", "Several vectors per document (summary, chunks, questions) map back to one document"],
-          ["EnsembleRetriever", "Runs several retrievers and fuses the rankings (Reciprocal Rank Fusion)"],
-        ] },
-      ],
-    },
-    {
-      title: "Retrievers, Worked Through",
-      subtitle: "\"What is the work-from-home policy for employees with children?\" – what each one returns",
-      demo: M + "05_8_retrievers.py",
-      blocks: [
-        { type: "table", size: 9.5, widths: [1.9, 5.3], head: ["Retriever", "What it finally hands to the LLM"], rows: [
-          ["VectorStoreRetriever", "Chunks that mention work-from-home, remote work, employees with children"],
-          ["MultiQueryRetriever", "Chunks found via rewrites like \"WFH policy for parents\" and \"flexible working for carers\""],
-          ["ContextualCompression", "A smaller, focused version of the retrieved text – sentences unrelated to parents removed"],
-          ["SelfQueryRetriever", "Documents matching the meaning and a metadata filter, e.g. department = \"HR\""],
-          ["ParentDocumentRetriever", "The whole HR policy section around \"Employees may work remotely up to 3 days a week…\""],
-          ["MultiVectorRetriever", "The original policy document, matched through its summary or hypothetical-question vectors"],
-          ["EnsembleRetriever", "One reranked list from BM25 keyword search + vector search, fused with RRF"],
-        ] },
-      ],
-    },
-    {
-      title: "Callbacks",
-      subtitle: "Hooks that fire on every event – see what was sent, retrieved, called and how long it took",
-      demo: M + "05_9_callbacks.py",
-      split: [1.25, 1],
-      left: [
-        { type: "code", caption: "05_9_callbacks.py – a custom handler", code:
-`class LifecycleLogger(BaseCallbackHandler):
-    def on_chain_start(self, serialized, inputs, **kw):
-        print(f"[chain started] input={inputs}")
-    def on_llm_start(self, serialized, prompts, **kw):
-        print(f"[llm call started] {len(prompts)} prompt(s)")
-    def on_llm_end(self, response, **kw):
-        print("[llm call ended]")
-
-chain.invoke({"question": "What is a p-value?"},
-             config={"callbacks": [LifecycleLogger()]})` },
-        { type: "code", caption: "Streaming – one event per token", code:
-`class TokenPrinter(BaseCallbackHandler):
-    def on_llm_new_token(self, token, **kw):
-        print(token, end="", flush=True)` },
-      ],
+      exampleTitle: "Our run: all about the shop",
       right: [
-        { type: "text", text: "**Questions callbacks answer**", size: 12 },
-        { type: "bullets", size: 11, items: [
-          "What prompt was sent?",
-          "Which documents were retrieved?",
-          "How many tokens were used? (`get_openai_callback`)",
-          "How long did the LLM take?",
-          "Which tool was called? Did anything fail?",
+        { type: "table", size: 9.5, widths: [1.9, 2.2, 0.9], head: ["Loader", "Source", "Docs"], rows: [
+          ["PyPDFLoader", "shop_policies.pdf (1 per page)", "2"],
+          ["WebBaseLoader", "Wikipedia: Computer mouse", "1"],
+          ["CSVLoader", "04_rag/faq.csv (1 per row)", "48"],
+          ["NotionDirectoryLoader", "shop_wiki/ (1 per page)", "3"],
+          ["ProductFAQLoader (ours)", "product_faq.txt (1 per product)", "5"],
         ] },
-        { type: "callout", eyebrow: "Next step", text: "LangSmith (Module 09) records all of this for you, as traces." },
       ],
+      takeaway: "Every source becomes the same thing: Documents.",
+    },
+    {
+      kind: "explainer",
+      title: "Two LangChain Splitters",
+      demo: M + "05_6_text_splitters.py",
+      split: [1, 1.2],
+      what: "Module 04 compared ways to cut. LangChain gives you ready-made splitters: by size, or by meaning (where the topic seems to change).",
+      flow: [
+        { icon: "FaRulerHorizontal", label: "By size" },
+        { icon: "FaBrain", label: "By meaning" },
+      ],
+      whyTitle: "What we saw",
+      why: [
+        "By size: 7 chunks of ~300 characters.",
+        "By meaning: 6 chunks, 70 to 647 characters.",
+        "Refunds and warranty stayed together – check your chunks!",
+      ],
+      exampleTitle: "Our run: the policy as one long line",
+      trace:
+`By meaning (SemanticChunker):
+  (241) Delivery Orders placed before 2 pm...
+  (70)  You can track your order on the...
+  (394) Orders can be cancelled free...
+  (647) Our courier partner ShipFast...
+        ... free of charge during the
+        warranty period.
+  (293) Physical damage, liquid damage...
+  (180) Cash on delivery is available...`,
+      terms: "**RecursiveCharacterTextSplitter** cuts by size; **SemanticChunker** embeds every sentence and cuts where neighbours differ most.",
+      takeaway: "Semantic cutting isn't magic – look at the chunks.",
+    },
+    {
+      kind: "explainer",
+      title: "The RAG Pipeline, End to End",
+      demo: M + "05_7_rag_pipeline.py",
+      split: [1, 1.15],
+      what: "Five steps on the shop's policy PDF: load it, split it, embed and store the chunks, retrieve the right ones, generate an answer from them.",
+      flow: [
+        { icon: "FaFilePdf", label: "Load + split" },
+        { icon: "FaDatabase", label: "Store" },
+        { icon: "FaMagnifyingGlass", label: "Retrieve" },
+        { icon: "FaComment", label: "Generate" },
+      ],
+      why: [
+        "The answer comes from the PDF, not from memory.",
+        "\"If it's not there, say you don't know.\"",
+        "Our run missed the \"when\": that chunk wasn't found.",
+      ],
+      exampleTitle: "Our run",
+      trace:
+`Pages: 2   Chunks: 8
+Question: I paid cash on delivery for my
+  mouse. If I return it, how and when do I
+  get my money?
+  page 1: below that, a delivery fee of...
+  page 1: within 10 days of delivery...
+  page 1: ...cash on delivery orders are
+          refunded by bank transfer (NEFT)
+Answer: ...refunded by bank transfer (NEFT).
+  The return must be within 7 days...`,
+      takeaway: "Index once, answer many times – and check what was retrieved.",
+    },
+    {
+      kind: "explainer",
+      title: "Retrievers",
+      demo: "Concept",
+      split: [1, 1.7],
+      what: "A retriever decides which chunks reach the LLM. The normal one finds the most similar ones; others are smarter about it.",
+      whyTitle: "Start with",
+      why: [
+        "**VectorStore:** the default.",
+        "**MultiQuery:** for everyday wording (05_8).",
+        "**ContextualCompression:** less noise (05_9).",
+        "**Ensemble:** for many sources (05_11).",
+      ],
+      exampleTitle: "Seven kinds, in one line each",
+      right: [
+        { type: "table", size: 9.5, widths: [1.55, 3.45], head: ["Retriever", "What it does"], rows: [
+          ["VectorStore", "Finds the most similar chunks"],
+          ["MultiQuery", "Rewrites the question 3 ways, merges results"],
+          ["ContextualCompression", "Keeps only the relevant sentences"],
+          ["SelfQuery", "Turns words into filters (category = returns)"],
+          ["ParentDocument", "Matches small pieces, returns the big section"],
+          ["MultiVector", "Several vectors per document (summary, Qs)"],
+          ["Ensemble", "Runs several, merges the rankings (RRF)"],
+        ] },
+      ],
+      takeaway: "The retriever decides what the LLM gets to see.",
+    },
+    {
+      kind: "explainer",
+      title: "Single Query vs Multi-Query",
+      demo: M + "05_8_multi_query_retriever.py",
+      split: [1, 1.25],
+      what: "Customers say \"spilled coffee\"; the policy says \"liquid damage\". Multi-query lets the LLM reword the question and searches with every version.",
+      flow: [
+        { icon: "FaUser", label: "Everyday words" },
+        { icon: "FaClone", label: "3 rewordings" },
+        { icon: "FaLayerGroup", label: "More chunks" },
+      ],
+      whyTitle: "What we saw",
+      why: [
+        "Single query: 2 chunks, no \"liquid damage\".",
+        "Its answer even invented a Rs 49 repair fee.",
+        "Multi-query found the right chunk.",
+      ],
+      exampleTitle: "Our run: \"I spilled coffee on my laptop, will you fix it for free?\"",
+      trace:
+`Single:  * Warranty Laptops have a 2-year...
+         * below that, a delivery fee of Rs 49
+Answer:  No ... will incur a delivery fee of
+         Rs 49 for repairs.            <- wrong
+Multi:   * Warranty Laptops have a 2-year...
+         * from a power surge are not covered
+           by the warranty...          <- new
+         * below that, a delivery fee of Rs 49
+Answer:  No, physical damage such as liquid
+         damage is not covered.`,
+      terms: "In code: **MultiQueryRetriever.from_llm(retriever=retriever, llm=llm)**.",
+      takeaway: "Reword the question to find what the plain search misses.",
+    },
+    {
+      kind: "explainer",
+      title: "Keep Only What Answers the Question",
+      demo: M + "05_9_contextual_compression.py",
+      split: [1, 1.2],
+      what: "A chunk usually holds more than the answer. Contextual compression lets an LLM cut each retrieved chunk down to the relevant sentences – or drop it.",
+      flow: [
+        { icon: "FaMagnifyingGlass", label: "3 chunks" },
+        { icon: "FaScissors", label: "LLM extracts" },
+        { icon: "FaCompress", label: "Short context" },
+      ],
+      why: [
+        "Fewer tokens for the final answer.",
+        "Less noise, fewer wrong answers.",
+        "Costs one extra LLM call per chunk.",
+      ],
+      exampleTitle: "Our run: \"How long is the warranty on a mouse?\"",
+      trace:
+`Whole chunks:
+  (290 chars) Warranty Laptops have a 2-year...
+  (281 chars) within 10 days of delivery...
+  (275 chars) below that, a delivery fee...
+Compressed:
+  (43 chars) Mice have a 6-month warranty
+             from delivery.
+  (68 chars) Laptops, mobiles and mice can be
+             returned within 7 days of delivery.
+Characters sent to the LLM: 846 -> 111`,
+      terms: "In code: **ContextualCompressionRetriever(base_compressor=LLMChainExtractor.from_llm(llm), base_retriever=retriever)**.",
+      takeaway: "Retrieve wide, then keep only what matters.",
+    },
+    {
+      kind: "explainer",
+      title: "Callbacks: Watching Every Step",
+      demo: M + "05_10_callbacks.py",
+      split: [1, 1.25],
+      what: "A callback is your own function that LangChain calls when something happens – for example when the model starts or finishes.",
+      flow: [
+        { icon: "FaPlay", label: "Model starts" },
+        { icon: "FaBell", label: "Your function" },
+        { icon: "FaTerminal", label: "Log / count" },
+      ],
+      why: [
+        "See the exact prompt that was sent.",
+        "Count tokens and cost (get_openai_callback).",
+        "Module 09 (LangSmith) records all of this for you.",
+      ],
+      exampleTitle: "05_10 (part 1)",
+      code:
+`class StepLogger(BaseCallbackHandler):
+    def on_llm_start(self, serialized, prompts, **kwargs):
+        print("[model started] prompt:", prompts[0])
+
+    def on_llm_end(self, response, **kwargs):
+        print("[model finished] tokens:", ...)
+
+chain.invoke({"question": "Can I return a mouse?"},
+             config={"callbacks": [StepLogger()]})`,
+      terms: "Our run: 43 tokens for part 1; part 2, two questions: 80 tokens, $0.000025.",
+      takeaway: "Hook into each step to see what happened.",
     },
     {
       title: "One Retriever over Many Sources",
       subtitle: "Company knowledge lives in PDFs, wikis and databases – search them all with one call",
-      demo: M + "05_10_combining_retrievers.py",
+      demo: M + "05_11_combining_retrievers.py",
       split: [1, 1.2],
       left: [
         { type: "tree", boxW: 1.3, size: 10, rows: [["Question"], [{ label: "EnsembleRetriever", fill: "navy" }], ["Policy PDF", "Wiki (Notion)", "Limits DB"], [{ label: "One fused list (RRF)", fill: "teal" }]] },
       ],
       right: [
-        { type: "code", caption: "05_10_combining_retrievers.py (condensed)", code:
-`policy_pages = PyPDFLoader(pdf_path).load()
-wiki_docs = NotionDirectoryLoader(wiki_path).load()
+        { type: "code", caption: "05_11_combining_retrievers.py (condensed)", code:
+`pages = PyPDFLoader("shop_policies.pdf").load()
+wiki_docs = NotionDirectoryLoader("shop_wiki").load()
 
-class ReimbursementLimitsRetriever(BaseRetriever):
+class LimitsRetriever(BaseRetriever):
     def _get_relevant_documents(self, query, ...):
         ...   # SQL lookup – not vectors at all
 
-ensemble_retriever = EnsembleRetriever(
+combined = EnsembleRetriever(
     retrievers=[policy_retriever, wiki_retriever,
-                limits_retriever],
+                LimitsRetriever()],
     weights=[1/3, 1/3, 1/3])` },
         { type: "text", size: 11, color: "slate", text: "Any retriever works in the ensemble – even a custom one over SQL." },
       ],
     },
     {
-      title: "Hands-on: Q&A Bot over PDFs",
-      subtitle: "A LangServe app that answers questions about an insurance PDF",
-      demo: M + "05_11_langchain_qa_bot.py",
-      left: [
-        { type: "steps", items: [
-          { title: "Run the bot", text: "`05_11_langchain_qa_bot.py` (Chroma by default)" },
-          { title: "Open the playground", text: "`http://localhost:8000/ask/playground/`" },
-          { title: "Ask about the policy", text: "Answers come only from the retrieved chunks" },
-          { title: "Swap in FAISS", text: "Set `VECTOR_STORE = \"faiss\"` – same app, different store" },
-        ] },
+      kind: "explainer",
+      title: "Our Run: Many Sources",
+      demo: M + "05_11_combining_retrievers.py",
+      split: [1, 1.5],
+      what: "\"Explain the refund process for a returned product.\" Each source answers part of it; the ensemble interleaves them by rank.",
+      flow: [
+        { icon: "FaFilePdf", label: "Customer rules" },
+        { icon: "FaBook", label: "Staff steps" },
+        { icon: "FaDatabase", label: "Approval limits" },
       ],
-      right: [
-        { type: "compare", size: 11, cols: [
-          { title: "Chroma", color: "navy", items: ["Manages a directory of files for us", "Persists automatically"] },
-          { title: "FAISS", color: "teal", items: ["A single .index file + .pkl of documents", "`save_local` / `load_local`"] },
-        ] },
+      whyTitle: "What we saw",
+      why: [
+        "The PDF says when and how money comes back.",
+        "The wiki says who does what.",
+        "The database adds who must approve.",
       ],
+      exampleTitle: "The fused list",
+      trace:
+`[shop_policies.pdf] ...Refunds Returned
+    products are inspected at our Nashik...
+[Return and Refund Process.md] # Return and
+    Refund Process ... Step-by-step process
+[limits database] Refunds up to Rs 5,000:
+    the support desk approves on its own.
+[shop_policies.pdf] ...cash on delivery
+    orders are refunded by bank transfer
+[limits database] Rs 5,001 to Rs 50,000: lead
+[limits database] above Rs 50,000: manager`,
+      takeaway: "One question, every source, one ranked list.",
+    },
+
+    // Practice on the second case study (WorldReads Library). No solution in the repo.
+    {
+      kind: "explainer",
+      title: "Exercise: A Library RAG Chat",
+      demo: "05_langchain/05_12_exercise_library.py   (exercise – no solution given)",
+      split: [1, 1.15],
+      what: "Practise this module on our second case study: WorldReads Library – members, books, loans and fines (data in library_case/).",
+      whyTitle: "Your problems",
+      why: ["1. An LCEL RAG chain over library_rules.txt.", "2. Add memory: three turns, then \"What was my name?\"", "3. Single vs multi-query for \"kid's book late, do I pay?\"", "4. A checked answer with PydanticOutputParser."],
+      exampleTitle: "To get started",
+      trace:
+`cd 14_advanced/library_case
+python create_library_db.py      # once
+
+Members:  Emma Clarke, Daniel Brooks,
+          Aiko Tanaka, Leo Clarke (child)
+Today:    5 Dec 2026
+Emma:     Pride and Prejudice, due 24 Nov - overdue
+Rules:    library_rules.txt
+FAQ:      library_faq.csv (16 questions)`,
+      takeaway: "Try it yourself first – the starter file has the details.",
     },
     {
       kind: "summary",
@@ -307,10 +492,10 @@ ensemble_retriever = EnsembleRetriever(
       subtitle: "What you built",
       built: [
         { tag: "LCEL", title: "Chains", text: "prompt | llm | parser, composed with LCEL" },
-        { tag: "memory", title: "Memory", text: "Buffer, summary, vector-store; a persistent chatbot" },
-        { tag: "RAG", title: "A RAG pipeline", text: "Load → split → embed → store → retrieve → generate" },
+        { tag: "memory", title: "Memory", text: "Buffer, summary, vector-store; a chain with saved memory" },
+        { tag: "RAG", title: "A RAG pipeline", text: "Over the shop's policy PDF, end to end" },
+        { tag: "retrieve", title: "Better retrieval", text: "Multi-query vs single query; compression" },
         { tag: "multi", title: "Many sources, one retriever", text: "PDF + wiki + SQL fused with RRF" },
-        { tag: "app", title: "A PDF Q&A bot", text: "LangServe over Chroma or FAISS" },
       ],
       takeaways: [
         "In modern LangChain, everything is a Runnable joined with |",

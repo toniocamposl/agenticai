@@ -1,6 +1,5 @@
-# LCEL (LangChain Expression Language): every component is a Runnable, and
-# the pipe operator | connects them - the output of one becomes the input of
-# the next. The composed chain is itself a Runnable (invoke, batch, stream).
+# Your first chain: a prompt, a model and a parser joined with the pipe |
+# The output of each part becomes the input of the next.
 
 from dotenv import load_dotenv
 from langchain_core.prompts import ChatPromptTemplate
@@ -9,20 +8,17 @@ from langchain_openai import ChatOpenAI
 
 load_dotenv(override=True)
 
-# 1. Create prompt template
-prompt = ChatPromptTemplate.from_template(
-    "Tell me a short fact about {topic}."
-)
+# Step 1: a prompt with one blank: {product}
+prompt = ChatPromptTemplate.from_template("Write a one-line tagline for our shop's {product}.")
 
-# 2. Create LLM
-llm = ChatOpenAI(model="gpt-4o-mini")
+# Step 2: the model
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
-# 3. Create output parser (AIMessage -> plain string)
+# Step 3: a parser that turns the model's reply into plain text
 parser = StrOutputParser()
 
-# 4. Compose the pipeline using LCEL (each is a Runnable)
+# Step 4: join them with | to make a chain
 chain = prompt | llm | parser
 
-# 5. Run
-result = chain.invoke({"topic": "Albert Einstein"})
-print(result)
+# Step 5: run the chain
+print(chain.invoke({"product": "wireless mouse"}))

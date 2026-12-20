@@ -1,6 +1,7 @@
 const M = "18_Dockerizing/";
-const FS = M + "4_streamlit_fastapi_fullstack/";
-const CI = M + "5_ci_cd_cloud_deploy/";
+const API = M + "1_shop_api/";
+const STACK = M + "2_shop_stack/";
+const CI = M + "3_ci_cd_cloud_deploy/";
 
 module.exports = {
   section: "Module 18 – Dockerizing and Deploying",
@@ -13,287 +14,328 @@ module.exports = {
       goals: [
         { icon: "FaDocker", title: "Understand images and containers", text: "layers and the build cache" },
         { icon: "FaFileCode", title: "Write a good Dockerfile", text: "multi-stage, non-root, with a health check" },
-        { icon: "FaLayerGroup", title: "Compose multi-container stacks", text: "API + MySQL; a queue; a Streamlit + FastAPI full stack" },
+        { icon: "FaLayerGroup", title: "Compose a multi-service stack", text: "front end, API, Redis queue, worker, ChromaDB" },
         { icon: "FaCloud", title: "Ship it to the cloud", text: "EC2; Cloud Run and ECS from a GitHub Actions pipeline" },
         { icon: "FaCodeBranch", title: "Release without downtime", text: "secrets as files; blue/green and canary" },
       ],
       agenda: [
-        "Docker key terms; a FastAPI + LangChain image",
-        "Multi-stage builds",
-        "Compose: API + MySQL; an agent stack with a queue",
-        "A full-stack app: Streamlit + FastAPI",
-        "Running it on AWS (EC2)",
+        "Docker key terms; the shop assistant in one image",
+        "Multi-stage builds, health checks, a non-root user",
+        "Compose: a five-container agent stack with a queue",
+        "Running the stack on AWS (EC2)",
         "Secrets as files; CI/CD with GitHub Actions",
         "Google Cloud Run and AWS ECS (Fargate)",
         "Blue/green (hands-on) and canary deployment",
       ],
     },
     {
-      title: "Docker: Key Terms",
-      subtitle: "Software for building portable images and running them as containers",
+      kind: "explainer",
+      title: "Docker in Four Words",
       demo: "Concept",
-      blocks: [
-        { type: "tiles", cols: 4, items: [
-          { icon: "FaBoxOpen", title: "Image", text: "The blueprint or package containers are made from" },
-          { icon: "FaCube", title: "Container", text: "A running instance of an image" },
-          { icon: "FaLayerGroup", title: "Layer", text: "One filesystem change inside an image" },
-          { icon: "FaBolt", title: "Build cache", text: "Reuses unchanged layers to speed up builds" },
-        ] },
+      what: "Docker packs an app with everything it needs into an image. Run the image anywhere, and you get the same container.",
+      flow: [
+        { icon: "FaFileCode", label: "Dockerfile" },
+        { icon: "FaBoxOpen", label: "Image" },
+        { icon: "FaCube", label: "Container" },
       ],
+      whyTitle: "The four words",
+      why: [
+        "**Image:** the app plus all it needs.",
+        "**Container:** a running copy of an image.",
+        "**Layer:** one Dockerfile step.",
+        "**Build cache:** reuses unchanged layers.",
+      ],
+      exampleTitle: "Why it helps",
+      trace:
+`"It works on my machine"
+  -> it works in the image
+  -> it works on any machine
+     that runs Docker`,
+      takeaway: "Build once, run the same everywhere.",
     },
     { kind: "image", src: "docker_image_layers.png", alt: "Images are built in layers; identical layers are reused from the build cache", demo: "Concept" },
     {
-      title: "Containerising a FastAPI + LangChain App",
-      subtitle: "One container: request → LLM call → response",
-      demo: M + "1_fastapi_langchain/",
-      split: [1.1, 1],
-      left: [
-        { type: "code", caption: "Build and run", code:
-`cd 14_advanced/18_Dockerizing/1_fastapi_langchain
-docker build -t fastapi-langchain-demo .
-docker run -d --name fastapi-langchain-demo ^
-  -p 8000:8000 --env-file .env fastapi-langchain-demo` },
-        { type: "code", caption: "Try it", code:
-`GET  http://localhost:8000/health
-POST http://localhost:8000/summarize
-     {"text": "some text to summarize"}` },
+      kind: "explainer",
+      title: "Your First Agent Container",
+      demo: API + "  ·  docker build -t shop-api:1.0 .",
+      split: [1, 1.2],
+      what: "The shop's support assistant (FastAPI, answers from the product FAQ) packed into one image, then run as a container.",
+      flow: [
+        { icon: "FaHammer", label: "docker build" },
+        { icon: "FaPlay", label: "docker run" },
+        { icon: "FaGlobe", label: "localhost:8030" },
       ],
-      right: [
-        { type: "icons", d: 0.36, size: 11, items: [
-          { icon: "FaFileShield", title: "--env-file .env", text: "Keys are passed in at run time, never baked into the image" },
-          { icon: "FaHeartPulse", title: "HEALTHCHECK on /health", text: "Deliberately doesn't call the LLM – it reports whether the process is serving" },
-          { icon: "FaUserLock", title: "Non-root user", text: "Limits the damage if the app is compromised" },
-        ] },
+      whyTitle: "Three good habits",
+      why: [
+        "**--env-file .env:** key at run time, not in the image.",
+        "**HEALTHCHECK /health:** serving? (no LLM call).",
+        "**Non-root user:** less damage if broken into.",
       ],
+      exampleTitle: "Our run",
+      code:
+`docker build -t shop-api:1.0 .
+docker run -d --name shop-api -p 8030:8000 ^
+  --env-file .env shop-api:1.0
+
+curl localhost:8030/health
+# {"status":"ok","model":"gpt-4o-mini"}
+POST /ask  "How long is the warranty on a mouse?"
+# {"answer":"The warranty on a mouse is
+#   6 months from delivery."}
+POST /ask  ""                     # -> 422
+
+docker ps            # Up 44 seconds (healthy)
+docker exec shop-api whoami      # appuser
+docker images shop-api:1.0       # 158MB`,
+      codeSize: 8.5,
+      takeaway: "Keys at run time, a health check, no root.",
     },
     {
-      title: "Multi-Stage Builds",
-      subtitle: "Build tools are needed to install packages, not to run them – so leave them behind",
-      demo: M + "1_fastapi_langchain/Dockerfile",
-      split: [1.25, 1],
-      left: [
-        { type: "code", caption: "Dockerfile (condensed)", code:
-`# ---- Stage 1: builder ----
+      kind: "explainer",
+      title: "Smaller Images: Build in Two Stages",
+      demo: API + "Dockerfile",
+      split: [1, 1.35],
+      what: "Build tools are needed to install packages, not to run them. Install in one stage; copy only the result into a clean one.",
+      flow: [
+        { icon: "FaHammer", label: "Build stage" },
+        { icon: "FaCopy", label: "Copy the venv" },
+        { icon: "FaCube", label: "Small runtime" },
+      ],
+      why: [
+        "Smaller: faster to download and start.",
+        "Fewer tools inside: harder to attack.",
+        "requirements.txt first – a code edit skips pip.",
+      ],
+      exampleTitle: "1_shop_api/Dockerfile",
+      code:
+`# Stage 1 - build
 FROM python:3.12-slim AS builder
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-COPY requirements.txt .          # before the code → cache
+COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-
-# ---- Stage 2: runtime ----
-FROM python:3.12-slim AS runtime
-RUN useradd --uid 1000 --create-home appuser
+# Stage 2 - run
+FROM python:3.12-slim
+RUN useradd --create-home appuser
+WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
-COPY app ./app
+COPY main.py product_faq.txt ./
+ENV PATH="/opt/venv/bin:$PATH"
 USER appuser
-HEALTHCHECK CMD python -c "...urlopen('.../health')"
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]` },
-      ],
-      right: [
-        { type: "tree", boxW: 2.3, size: 10, boxH: 0.42, labels: ["copy only what's needed"], rows: [[{ label: "Build stage: compilers, pip, dev deps", fill: "slate" }], [{ label: "Runtime stage: small base + venv + app", fill: "teal" }]] },
-        { type: "bullets", size: 10.5, items: [
-          "A smaller image – faster to pull and start",
-          "Fewer tools inside – a smaller attack surface",
-          "requirements.txt copied first, so code edits skip the pip layer",
-        ] },
-      ],
+HEALTHCHECK CMD python -c "...urlopen('http://localhost:8000/health')"
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]`,
+      codeSize: 8,
+      takeaway: "Build fat, ship thin.",
     },
     {
-      title: "Docker Compose: API + MySQL",
-      subtitle: "Run several containers as one application stack – services, networks and volumes in one file",
-      demo: M + "2_fastapi_langchain_mysql_history/  ·  docker compose up -d --build",
-      split: [1, 1.1],
-      left: [
-        { type: "tree", boxW: 1.5, size: 10.5, rows: [[{ label: "docker-compose.yml", fill: "navy" }], ["api (FastAPI)", "mysql"], [{ label: "Shared network · mysql_data volume", fill: "teal" }]] },
-        { type: "text", size: 11, color: "slate", text: "Each summary is stored in MySQL; GET /history reads them back. MySQL has no published port – only the API can reach it." },
+      kind: "explainer",
+      title: "A Five-Container Agent Stack",
+      demo: STACK + "  ·  docker compose up -d --build  →  localhost:8501",
+      split: [1, 1.2],
+      what: "One Compose file describes the whole stack. The containers share a private network and find each other by service name.",
+      flow: [
+        { icon: "FaDesktop", label: "frontend" },
+        { icon: "FaServer", label: "api + redis" },
+        { icon: "FaGears", label: "worker + chroma" },
       ],
-      right: [
-        { type: "code", caption: "Check the data is there", code:
-`docker exec -it mysql_container mysql -u app -p
-# password: app_password
-use summarizer;
-select * from summaries;` },
-        { type: "icons", d: 0.34, size: 10.5, items: [
-          { icon: "FaServer", title: "Services", text: "One per container" },
-          { icon: "FaNetworkWired", title: "Networks", text: "Services find each other by name" },
-          { icon: "FaHardDrive", title: "Volumes", text: "Data that outlives the containers" },
-        ] },
+      whyTitle: "Compose ideas",
+      why: [
+        "**Only port 8501 is published.**",
+        "**Volume:** Chroma's data survives compose down.",
+        "**Health checks:** the front end waits for the API.",
       ],
-    },
-    {
-      title: "A Full Agent Stack with a Job Queue",
-      subtitle: "Four containers – the API only queues work; workers do it, and scale independently",
-      demo: M + "3_fastapi_chromadb_redis_worker/",
-      blocks: [
-        { type: "flow", items: [
-          { icon: "FaUser", label: "Client", caption: "POST /ask → job_id" },
-          { icon: "FaServer", label: "api", caption: "FastAPI – only talks to Redis" },
-          { icon: "FaListOl", label: "redis", caption: "Job queue and job status", color: "coral" },
-          { icon: "FaGears", label: "worker", caption: "Embeds, queries ChromaDB, calls the LLM", color: "teal" },
-          { icon: "FaDatabase", label: "chromadb", caption: "One shared vector store" },
-        ] },
-        { type: "cols", cols: [
-          [{ type: "code", caption: "Scale the workers – no code changes", code: `docker compose up -d --scale worker=3` }],
-          [{ type: "text", size: 11, text: "The client polls `GET /jobs/{job_id}` until the job is **done**. `api` and `worker` are the same image with a different `command:`." }],
-        ] },
-      ],
-    },
-    {
-      title: "A Full-Stack App: Streamlit + FastAPI",
-      subtitle: "Two images, one compose file – only the UI is published to the outside world",
-      demo: M + "4_streamlit_fastapi_fullstack/  ·  docker compose up -d --build  →  localhost:8501",
-      split: [1, 1.05],
-      left: [
-        { type: "flow", items: [
-          { icon: "FaUser", label: "Browser", caption: "localhost:8501" },
-          { icon: "FaDesktop", label: "frontend", caption: "Streamlit UI", color: "teal" },
-          { icon: "FaServer", label: "backend", caption: "FastAPI /ask", color: "coral" },
-          { icon: "FaMicrochip", label: "OpenAI", caption: "gpt-4o-mini" },
-        ] },
-        { type: "bullets", size: 11, items: [
-          "**Service names are host names:** the UI calls `http://backend:8000` – inside its container, `localhost` is the UI itself",
-          "**Publish only what users need:** no `ports:` on the backend; the API key lives only there",
-          "**Start in order:** the UI waits until the backend's `/health` passes",
-        ] },
-      ],
-      right: [
-        { type: "code", caption: "docker-compose.yml (condensed)", code:
+      exampleTitle: "docker-compose.yml (condensed)",
+      code:
 `services:
-  backend:
-    build: ./backend
-    env_file: [.env]          # OPENAI_API_KEY
-    # no ports: - internal only
-
+  redis:   { image: redis:7-alpine, healthcheck: ... }
+  chroma:
+    image: chromadb/chroma:1.1.1
+    volumes: [chroma_data:/data]
+  api:
+    build: ./api
+    depends_on: { redis: { condition: service_healthy } }
+  worker:
+    build: ./worker
+    env_file: .env                 # OPENAI_API_KEY
   frontend:
     build: ./frontend
     ports: ["8501:8501"]
-    environment:
-      - BACKEND_URL=http://backend:8000
-    depends_on:
-      backend:
-        condition: service_healthy` },
-      ],
+    environment: { API_URL: "http://api:8000" }
+    depends_on: { api: { condition: service_healthy } }
+volumes:
+  chroma_data:`,
+      codeSize: 8,
+      takeaway: "One file, one command, a whole stack.",
     },
     {
-      title: "Run It on AWS: Launch an EC2 Instance",
-      subtitle: "The simplest path – one virtual machine running the same docker compose command",
-      demo: FS + "README.md  →  Run it on AWS (EC2)",
-      split: [1.15, 1],
-      left: [
-        { type: "table", size: 10.5, widths: [1.5, 3.1], head: ["Setting", "Value"], rows: [
+      kind: "explainer",
+      title: "Handing Slow Work to Workers",
+      demo: STACK + "api/main.py, worker/worker.py",
+      split: [1, 1.3],
+      what: "LLM calls are slow. The API puts each question on a Redis queue and replies with a job id; workers do the RAG + LLM work.",
+      flow: [
+        { icon: "FaServer", label: "api: queue it" },
+        { icon: "FaListOl", label: "redis" },
+        { icon: "FaGears", label: "worker: do it" },
+      ],
+      why: [
+        "The API answers at once – never stuck on an LLM.",
+        "Busy? Add workers, no code change.",
+      ],
+      exampleTitle: "Our run",
+      trace:
+`POST /ask "Can I return a keyboard after a week?"
+  -> {"job_id": "45983bf0"}
+GET /jobs/45983bf0
+  -> {"status": "done", "answer": "Yes, ... within
+      10 days from delivery...", "sources": [...]}
+
+docker compose up -d --scale worker=3
+  worker-2 | job 79059e4a done
+  worker-2 | job 61d63c93 done
+  worker-3 | job a0a34254 done`,
+      terms: "A bug we hit: idle workers crashed until we set **socket_timeout=30** (longer than the 5 s wait).",
+      takeaway: "Queue the slow work; scale the workers.",
+    },
+    {
+      kind: "explainer",
+      title: "On AWS: Start a Virtual Machine",
+      demo: STACK + "README.md  →  Run it on AWS (EC2)",
+      split: [1, 1.15],
+      what: "The simplest way to the cloud: one virtual machine (EC2) running the same docker compose command as your laptop.",
+      whyTitle: "Watch out",
+      why: [
+        "Open only 8501 – the API, Redis and Chroma stay private.",
+        "The public IP changes on stop/start (an Elastic IP keeps it).",
+        "Stop or terminate it when done – billed by the second.",
+      ],
+      exampleTitle: "Launch settings",
+      right: [
+        { type: "table", size: 10.5, widths: [1.4, 3.0], head: ["Setting", "Value"], rows: [
           ["AMI", "Ubuntu Server 24.04 LTS"],
-          ["Instance type", "t3.small – 2 GB RAM runs both containers"],
-          ["Key pair", "Create one; download the .pem file"],
-          ["Security group", "SSH 22 and TCP 8501 – both from My IP"],
+          ["Instance type", "t3.medium – 4 GB for five containers"],
+          ["Key pair", "Create one; download the .pem"],
+          ["Security group", "SSH 22 and TCP 8501, from My IP"],
           ["Storage", "20 GB gp3"],
         ] },
       ],
-      right: [
-        { type: "steps", size: 10.5, items: [
-          { title: "EC2 console → Launch instance", text: "Use the settings on the left" },
-          { title: "Do not open port 8000", text: "The backend stays private, exactly as on your laptop" },
-          { title: "Note the public IP", text: "It changes on stop/start – use an Elastic IP to keep it" },
-        ] },
-        { type: "callout", eyebrow: "Cost", text: "Stop or terminate the instance when you are done – a running VM is billed by the second." },
-      ],
+      takeaway: "One VM, the same compose file.",
     },
     {
-      title: "Run It on AWS: Deploy with Compose",
-      subtitle: "Install Docker, clone the repo, add the key, start the stack",
-      demo: FS + "  ·  http://<public-ip>:8501",
-      split: [1.3, 1],
-      left: [
-        { type: "code", caption: "On the instance (ssh -i my-key.pem ubuntu@<public-ip>)", code:
-`# 1. Docker Engine + buildx + compose plugin
+      kind: "explainer",
+      title: "On AWS: Deploy with Compose",
+      demo: STACK + "  ·  http://<public-ip>:8501",
+      split: [1, 1.35],
+      what: "Log in to the VM, install Docker, clone your fork, add the key, start.",
+      flow: [
+        { icon: "FaDocker", label: "Install" },
+        { icon: "FaCodeBranch", label: "Clone + key" },
+        { icon: "FaPlay", label: "Start" },
+      ],
+      whyTitle: "Afterwards",
+      why: [
+        "Open http://<public-ip>:8501.",
+        "Survives reboots (restart: unless-stopped).",
+        "Update: git pull && docker compose up -d --build.",
+      ],
+      exampleTitle: "On the VM (ssh -i my-key.pem ubuntu@<ip>)",
+      code:
+`# 1. Docker Engine + compose plugin
 curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker ubuntu   # then log out and in
+sudo usermod -aG docker ubuntu   # log out and in
 
 # 2. Code and secret
-git clone https://github.com/atulkahatecdac/agenticai.git
-cd agenticai/14_advanced/18_Dockerizing
-cd 4_streamlit_fastapi_fullstack
+git clone https://github.com/YOUR_USERNAME/agenticai.git
+cd agenticai/14_advanced/18_Dockerizing/2_shop_stack
 cp .env.example .env && nano .env   # OPENAI_API_KEY
 chmod 600 .env
 
 # 3. Start
 docker compose up -d --build
-docker compose ps        # both "healthy"` },
-      ],
-      right: [
-        { type: "steps", size: 10.5, items: [
-          { title: "Open http://<public-ip>:8501", text: "The same UI as on your laptop" },
-          { title: "Survives reboots", text: "`restart: unless-stopped` + Docker starts on boot" },
-          { title: "Update", text: "`git pull && docker compose up -d --build`" },
-          { title: "Clean up", text: "`docker compose down`, then stop or terminate the instance" },
-        ] },
-      ],
+docker compose ps        # api and redis "healthy"`,
+      codeSize: 8.5,
+      takeaway: "Same commands as your laptop – on a VM.",
     },
     {
+      kind: "explainer",
       title: "From Demo to Production on AWS",
-      subtitle: "Same containers – what changes when real users depend on them",
       demo: "Concept",
-      blocks: [
-        { type: "table", size: 10.5, widths: [1.4, 2.6, 3.6], head: ["Concern", "EC2 demo", "Production"], rows: [
-          ["Secrets", ".env file on the VM", "AWS Secrets Manager or SSM Parameter Store, injected at start"],
-          ["Images", "Built on the VM", "Built in CI, pushed to Amazon ECR"],
-          ["Running", "One VM, docker compose", "ECS on Fargate – one service per container – or App Runner"],
-          ["HTTPS", "Plain HTTP on 8501", "Application Load Balancer + ACM certificate, port 443 only"],
+      split: [1, 1.7],
+      what: "The same containers – but real users need safer secrets, HTTPS, a fixed address and careful updates.",
+      whyTitle: "The big three",
+      why: [
+        "Secrets in a vault, not a file.",
+        "HTTPS on 443 only.",
+        "Gradual releases (next slides).",
+      ],
+      exampleTitle: "Demo → production",
+      right: [
+        { type: "table", size: 10, widths: [0.95, 1.4, 2.65], head: ["", "EC2 demo", "Production"], rows: [
+          ["Secrets", ".env on the VM", "Secrets Manager / SSM"],
+          ["Images", "Built on the VM", "Built in CI, stored in ECR"],
+          ["Running", "One VM, compose", "ECS on Fargate, or App Runner"],
+          ["HTTPS", "Plain HTTP :8501", "Load balancer + certificate, 443"],
           ["Address", "Public IP", "Elastic IP or a Route 53 domain"],
-          ["Updates", "git pull, rebuild", "Blue/green or canary releases – next"],
+          ["Updates", "git pull, rebuild", "Blue/green or canary"],
         ] },
       ],
+      takeaway: "Same containers; safer plumbing around them.",
     },
     {
-      title: "Secrets as Files, Not Environment Variables",
-      subtitle: "A mounted secret file is not in the image, not in docker inspect and not inherited by child processes",
+      kind: "explainer",
+      title: "Secrets as Files",
       demo: CI + "docker-compose.yml  ·  app/config.py",
-      split: [1, 1],
-      left: [
-        { type: "code", caption: "docker-compose.yml", code:
+      split: [1, 1.15],
+      what: "Mount the API key as a file inside the container. It isn't in the image, isn't shown by docker inspect, and isn't passed to child processes.",
+      flow: [
+        { icon: "FaFileShield", label: "Secret file" },
+        { icon: "FaFolderOpen", label: "/run/secrets" },
+        { icon: "FaCode", label: "App reads it" },
+      ],
+      why: [
+        "Tested: env shows only the _FILE path.",
+        "Kubernetes, Cloud Run, ECS all do this.",
+        "CI logs in by OIDC – no stored keys.",
+      ],
+      exampleTitle: "Compose + the app",
+      code:
 `services:
   agent:
-    build: .
     environment:
       OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
     secrets: [openai_api_key]
-
 secrets:
   openai_api_key:
-    file: ./secrets/openai_api_key.txt   # git-ignored` },
-        { type: "code", caption: "app/config.py", code:
-`def secret(name):
+    file: ./secrets/openai_api_key.txt   # git-ignored
+
+# app/config.py
+def secret(name):
     path = os.getenv(f"{name}_FILE")       # file first
     if path and os.path.exists(path):
         return open(path).read().strip()
-    return os.getenv(name)                  # fallback` },
-      ],
-      right: [
-        { type: "table", size: 10, widths: [1.3, 2.4], head: ["Platform", "Where the secret lives"], rows: [
-          ["Docker Compose", "secrets: → a file in /run/secrets"],
-          ["Kubernetes", "A Secret mounted as a volume"],
-          ["Cloud Run", "Secret Manager: --set-secrets"],
-          ["ECS Fargate", "Secrets Manager / SSM in the task definition"],
-          ["GitHub Actions", "Repository secrets; cloud login by OIDC, no stored keys"],
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "Tested: inside the container `env` shows only OPENAI_API_KEY_FILE; the key itself is a file." },
-      ],
+    return os.getenv(name)                  # fallback`,
+      codeSize: 8.5,
+      takeaway: "Keys as files, not as settings anyone can print.",
     },
     {
-      title: "CI/CD with GitHub Actions",
-      subtitle: "Every push is tested; every merge to main is built, pushed and released in stages",
+      kind: "explainer",
+      title: "Automatic Releases with GitHub Actions",
       demo: CI + ".github/workflows/ci-cd.yml",
-      split: [1, 1.1],
-      left: [
-        { type: "steps", size: 10.5, gap: 0.07, items: [
-          { title: "test", text: "pytest with a fake LLM (5 tests, no key) + build the image and wait for /ready" },
-          { title: "build + push", text: "Tag = git SHA → Artifact Registry (GCP) or ECR (AWS)" },
-          { title: "deploy canary", text: "Cloud Run revision with 0% traffic, smoke-test its own URL, then 10%" },
-          { title: "approve", text: "A \"production\" environment with required reviewers – a human signs off" },
-          { title: "promote", text: "100% of traffic; the old revision stays for rollback" },
-        ] },
+      split: [1, 1.15],
+      what: "Every push is tested. Every merge to main is built, sent to 10% of users, approved by a person, then released to all.",
+      flow: [
+        { icon: "FaVial", label: "Test" },
+        { icon: "FaBoxOpen", label: "Build + push" },
+        { icon: "FaDove", label: "Canary 10%" },
+        { icon: "FaUserCheck", label: "Approve → 100%" },
       ],
-      right: [
-        { type: "code", caption: "ci-cd.yml (excerpt)", code:
+      why: [
+        "Tests use a fake LLM: 5 tests, no key.",
+        "The image tag is the git commit ID.",
+        "The old version stays, ready for rollback.",
+      ],
+      exampleTitle: "ci-cd.yml (excerpt)",
+      code:
 `deploy-cloud-run:
   needs: test
   if: github.ref == 'refs/heads/main'
@@ -307,17 +349,27 @@ secrets:
         docker build -t "$IMAGE" .
         docker push "$IMAGE"
         gcloud run deploy agent-service \\
-          --image "$IMAGE" --no-traffic --tag canary` },
-        { type: "text", size: 10, color: "slate", text: "GitHub runs workflows only from the repository root's .github/workflows – copy it there to use it." },
-      ],
+          --image "$IMAGE" --no-traffic --tag canary`,
+      terms: "This is **CI/CD**. GitHub only runs workflows from the repo root's .github/workflows – copy it there.",
     },
     {
-      title: "Deploy to Google Cloud Run",
-      subtitle: "Give it an image; it runs, scales from zero, serves HTTPS and bills per request",
+      kind: "explainer",
+      title: "Google Cloud Run",
       demo: CI + "deploy/cloud_run_deploy.sh",
-      split: [1.25, 1],
-      left: [
-        { type: "code", caption: "cloud_run_deploy.sh (condensed)", code:
+      split: [1, 1.3],
+      what: "Give Cloud Run an image. It runs it, adds HTTPS, scales up with traffic and down to zero – and bills per request.",
+      flow: [
+        { icon: "FaBoxOpen", label: "Image" },
+        { icon: "FaCloud", label: "Cloud Run" },
+        { icon: "FaArrowsUpDown", label: "0 → 5 copies" },
+      ],
+      why: [
+        "Idle costs nothing.",
+        "Each deploy is a revision; split traffic between them.",
+        "Stateless: local files vanish – use a database.",
+      ],
+      exampleTitle: "cloud_run_deploy.sh (condensed)",
+      code:
 `gcloud artifacts repositories create agents \\
   --repository-format=docker --location=asia-south1
 printf '%s' "$KEY" | gcloud secrets create \\
@@ -328,29 +380,28 @@ docker build -t "$IMAGE" . && docker push "$IMAGE"
 gcloud run deploy agent-service --image "$IMAGE" \\
   --region asia-south1 \\
   --set-secrets OPENAI_API_KEY=openai-api-key:latest \\
-  --min-instances 0 --max-instances 5 --concurrency 20
-
-# canary: new revision, no traffic, then 10%
-gcloud run deploy ... --no-traffic --tag canary
-gcloud run services update-traffic agent-service \\
-  --to-tags canary=10` },
-      ],
-      right: [
-        { type: "icons", d: 0.36, size: 10.5, items: [
-          { icon: "FaArrowsUpDown", title: "Autoscaling", text: "0 → 5 instances, 20 requests each; idle costs nothing" },
-          { icon: "FaCodeBranch", title: "Revisions", text: "Every deploy is a revision; traffic can be split between them" },
-          { icon: "FaChartLine", title: "Monitoring", text: "Requests, latency and instances in the console; logs with gcloud run services logs read" },
-          { icon: "FaTriangleExclamation", title: "Stateless", text: "Local files vanish on restart – keep state in a database" },
-        ] },
-      ],
+  --min-instances 0 --max-instances 5 --concurrency 20`,
+      codeSize: 8.5,
+      takeaway: "An image in, an HTTPS service out.",
     },
     {
-      title: "Deploy to AWS ECS on Fargate",
-      subtitle: "Containers without servers to manage: a task definition says what to run; a service keeps it running",
+      kind: "explainer",
+      title: "AWS ECS on Fargate",
       demo: CI + "deploy/ecs-task-definition.json  ·  deploy/ecs_deploy.sh",
-      split: [1.05, 1],
-      left: [
-        { type: "code", caption: "ecs-task-definition.json (excerpt)", code:
+      split: [1, 1.15],
+      what: "Containers with no servers to manage. A task definition says what to run; a service keeps the right number running.",
+      flow: [
+        { icon: "FaBoxOpen", label: "Push to ECR" },
+        { icon: "FaFileLines", label: "Task definition" },
+        { icon: "FaRotate", label: "Rolling update" },
+      ],
+      why: [
+        "2 copies behind a load balancer.",
+        "New copies must pass health checks before old ones stop.",
+        "Logs in CloudWatch; secrets from Secrets Manager.",
+      ],
+      exampleTitle: "ecs-task-definition.json (excerpt)",
+      code:
 `"requiresCompatibilities": ["FARGATE"],
 "cpu": "512", "memory": "1024",
 "containerDefinitions": [{
@@ -360,104 +411,127 @@ gcloud run services update-traffic agent-service \\
     "valueFrom": "arn:aws:secretsmanager:..." }],
   "healthCheck": {
     "command": ["CMD-SHELL", "... /health"] },
-  "stopTimeout": 25,
   "logConfiguration": { "logDriver": "awslogs" }
-}]` },
-      ],
-      right: [
-        { type: "chain", size: 10, items: ["docker push → ECR", "register task definition", "update-service", "rolling update"] },
-        { type: "bullets", size: 10.5, items: [
-          "**Service** with 2 tasks behind an Application Load Balancer",
-          "**Rolling update:** new tasks start and pass health checks before old ones stop; failures roll back",
-          "**Logs** in CloudWatch, **secrets** from Secrets Manager",
-          "Blue/green on ECS: CodeDeploy switches the load balancer between two target groups",
-        ] },
-      ],
+}]`,
+      takeaway: "Say what to run; AWS keeps it running.",
     },
     {
-      title: "Blue/Green Deployment",
-      subtitle: "Run the old and new versions side by side, then switch traffic all at once",
+      kind: "explainer",
+      title: "Blue/Green Releases",
       demo: "Concept",
-      split: [1, 1.1],
-      left: [
-        { type: "tree", boxW: 1.7, size: 10, boxH: 0.36, gapY: 0.24, rows: [["Load balancer"], [{ label: "BLUE v1.0 (live)", fill: "navy" }, { label: "GREEN v2.0 (testing)", fill: "teal" }], ["Switch traffic → GREEN"]] },
+      what: "Run the old version (blue) and the new one (green) side by side. Test green, then switch all traffic at once. Blue stays ready for a quick rollback.",
+      flow: [
+        { icon: "FaCircle", label: "Blue: live" },
+        { icon: "FaVial", label: "Green: tested" },
+        { icon: "FaRightLeft", label: "Switch" },
       ],
-      right: [
-        { type: "steps", size: 10.5, gap: 0.07, items: [
-          { title: "Blue runs the current production version" },
-          { title: "Deploy the new version to Green" },
-          { title: "Test Green while users stay on Blue" },
-          { title: "Switch the load balancer to Green" },
-          { title: "Keep Blue ready for an instant rollback" },
-        ] },
+      why: [
+        "Users never see a half-deployed version.",
+        "Test the new version on real infrastructure first.",
+        "Rollback = switch back.",
       ],
+      exampleTitle: "Step by step",
+      trace:
+`1. blue runs v1.0 for everyone
+2. deploy v2.0 to green
+3. test green; users stay on blue
+4. point the load balancer at green
+5. keep blue for an instant rollback`,
+      takeaway: "Two versions, one switch.",
     },
     {
+      kind: "explainer",
       title: "Blue/Green on Your Laptop",
-      subtitle: "Two versions behind nginx; one script checks the new one is ready, then flips traffic",
       demo: CI + "blue_green/  ·  .\\switch.ps1 green",
-      split: [1.1, 1],
-      left: [
-        { type: "code", caption: "switch.ps1 (condensed)", code:
-`# 1. never switch to a version that is not ready
-docker compose exec -T $Color python -c "...ready..."
-if ($LASTEXITCODE -ne 0) { exit 1 }
-
-# 2. point nginx at it, reload gracefully
-$up = "upstream live { server \${Color}:8000; }"
-Set-Content active.conf $up
-docker compose exec -T proxy nginx -s reload` },
-        { type: "code", caption: "Try it", code:
-`docker compose up -d --build     # blue-1.0 and green-2.0
+      split: [1, 1.2],
+      what: "Two versions behind nginx. A small script checks the new one is ready, then points nginx at it.",
+      flow: [
+        { icon: "FaCircleCheck", label: "Ready?" },
+        { icon: "FaRightLeft", label: "Point nginx" },
+        { icon: "FaRotateRight", label: "Graceful reload" },
+      ],
+      whyTitle: "Measured during a switch",
+      why: [
+        "300 requests through the proxy.",
+        "**0 failed.**",
+        "44 answered by blue, then 256 by green.",
+        "Reload lets old workers finish their requests.",
+      ],
+      exampleTitle: "Try it",
+      code:
+`docker compose up -d --build     # blue-1.0, green-2.0
 curl.exe localhost:8028/version  # {"version":"blue-1.0"}
 .\\switch.ps1 green               # -> green-2.0
-.\\switch.ps1 blue                # rollback` },
-      ],
-      right: [
-        { type: "table", size: 10, widths: [1.9, 1.5], head: ["Measured during the switch", ""], rows: [
-          ["Requests sent through the proxy", "300"],
-          ["Failed", "0"],
-          ["Answered by blue, then by green", "44 / 256"],
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "`nginx -s reload` starts new workers and lets the old ones finish their requests – that is why nothing is dropped. The app's /ready endpoint is the gate." },
-      ],
+.\\switch.ps1 blue                # rollback
+
+# switch.ps1 (condensed)
+docker compose exec -T $Color python -c "...ready..."
+if ($LASTEXITCODE -ne 0) { exit 1 }
+Set-Content active.conf "upstream live { server \${Color}:8000; }"
+docker compose exec -T proxy nginx -s reload`,
+      codeSize: 8.5,
+      takeaway: "Check ready, switch, reload – nothing dropped.",
     },
     {
-      title: "Canary Deployment",
-      subtitle: "Release the new agent to a small share of users first, and widen it while it behaves",
+      kind: "explainer",
+      title: "Canary Releases",
       demo: "Concept",
-      split: [1.1, 1],
-      left: [
-        { type: "table", size: 10.5, widths: [1.4, 1.2, 1.2], head: ["Stage", "Agent v1.0", "Agent v2.0"], rows: [
-          ["Initial", "100%", "0%"],
-          ["Canary", "95%", "5%"],
-          ["Expand", "90%", "10%"],
-          ["Expand", "75%", "25%"],
-          ["Expand", "50%", "50%"],
-          ["Complete", "0%", "100%"],
-        ] },
+      split: [1, 1.05],
+      what: "Give the new version to a few users first. Widen it step by step while it behaves; pull it back if it doesn't.",
+      flow: [
+        { icon: "FaDove", label: "5%" },
+        { icon: "FaChartLine", label: "Watch" },
+        { icon: "FaArrowUp", label: "Widen" },
       ],
+      whyTitle: "Watch for",
+      why: [
+        "Errors and slowness.",
+        "Answer quality and safety.",
+        "A new prompt can fail silently – watch quality.",
+      ],
+      exampleTitle: "Share of users on each version",
       right: [
-        { type: "text", text: "**Watch the canary for**", size: 12 },
-        { type: "tiles", cols: 2, size: 10, titleSize: 11, items: [
-          { icon: "FaBug", title: "Errors" },
-          { icon: "FaGaugeHigh", title: "Latency" },
-          { icon: "FaStar", title: "Answer quality" },
-          { icon: "FaShieldHalved", title: "Safety" },
+        { type: "table", size: 10.5, widths: [1.4, 1.3, 1.3], head: ["Stage", "v1.0", "v2.0"], rows: [
+          ["Start", "100%", "0%"],
+          ["Canary", "95%", "5%"],
+          ["Widen", "75%", "25%"],
+          ["Widen", "50%", "50%"],
+          ["Done", "0%", "100%"],
         ] },
-        { type: "callout", eyebrow: "For agents", text: "Quality and safety matter as much as errors – a new prompt can fail silently." },
       ],
+      takeaway: "A few users first, then everyone.",
+    },
+    // Practice on the second case study (WorldReads Library). No solution in the repo.
+    {
+      kind: "explainer",
+      title: "Exercise: Ship the Library Assistant",
+      demo: "18_Dockerizing/4_exercise_library/README.md   (exercise – no solution given)",
+      split: [1, 1.15],
+      what: "Practise this module on our second case study: WorldReads Library – members, books, loans and fines (data in library_case/).",
+      whyTitle: "Your problems",
+      why: ["1. A Dockerfile for the module 02 API; the key not in the image.", "2. Compose: backend + front end, one published port.", "3. A volume so library.db survives a restart.", "4. Three changes before it runs on a cloud VM."],
+      exampleTitle: "To get started",
+      trace:
+`cd 14_advanced/library_case
+python create_library_db.py      # once
+
+Members:  Emma Clarke, Daniel Brooks,
+          Aiko Tanaka, Leo Clarke (child)
+Today:    5 Dec 2026
+Emma:     Pride and Prejudice, due 24 Nov - overdue
+Rules:    library_rules.txt
+FAQ:      library_faq.csv (16 questions)`,
+      takeaway: "Try it yourself first – the starter file has the details.",
     },
     {
       kind: "summary",
       title: "Module 18 Summary",
       subtitle: "What you built",
       built: [
-        { tag: "1", title: "One container", text: "FastAPI + LangChain, multi-stage, non-root" },
-        { tag: "2", title: "Two containers", text: "API + MySQL history with Compose" },
-        { tag: "3", title: "Four containers", text: "API, worker, Redis queue, ChromaDB" },
-        { tag: "4", title: "A full stack on AWS", text: "Streamlit + FastAPI with Compose, on EC2" },
-        { tag: "5", title: "A pipeline to the cloud", text: "Tests, OIDC, Cloud Run canary, ECS rollout" },
+        { tag: "1", title: "One container", text: "The shop assistant: multi-stage, non-root, healthy" },
+        { tag: "2", title: "Five containers", text: "Front end, API, Redis queue, workers, ChromaDB" },
+        { tag: "EC2", title: "The stack on AWS", text: "The same Compose file on one VM" },
+        { tag: "3", title: "A pipeline to the cloud", text: "Tests, secrets as files, Cloud Run canary, ECS" },
         { tag: "ship", title: "Safe releases", text: "Blue/green with 0 dropped requests; canary" },
       ],
       takeaways: [

@@ -9,17 +9,16 @@ module.exports = {
       title: "Monitoring, Evaluation and Fine-Tuning",
       subtitle: "Watch an agent in detail and over time – and, when prompting isn't enough, change the model itself",
       goals: [
-        { icon: "FaMagnifyingGlassChart", title: "Trace one run in detail", text: "OpenTelemetry spans and attributes; Jaeger waterfalls" },
+        { icon: "FaMagnifyingGlassChart", title: "Trace one run in detail", text: "OpenTelemetry spans, viewed in Jaeger" },
         { icon: "FaChartLine", title: "Watch behaviour over time", text: "Prometheus metrics and Grafana dashboards" },
         { icon: "FaBullseye", title: "Set reliability targets", text: "SLA, SLO and SLI; LLM-specific observability" },
         { icon: "FaSliders", title: "Fine-tune efficiently", text: "when to fine-tune; LoRA, QLoRA, PEFT, RLHF and DPO" },
       ],
       agenda: [
-        "OpenTelemetry for a LangGraph agent",
-        "Jaeger and the trace waterfall",
+        "Tracing an agent: OpenTelemetry and Jaeger",
         "Prometheus, Grafana, PromQL and alerts",
         "SLA, SLO and SLI",
-        "Embedding drift; Arize Phoenix tracing",
+        "Embedding drift",
         "Cost per run and budgets per user",
         "Prompting vs fine-tuning; data from traces",
         "LoRA, QLoRA and PEFT",
@@ -27,317 +26,334 @@ module.exports = {
       ],
     },
     {
-      title: "OpenTelemetry for AI Agents",
-      subtitle: "The open standard for telemetry – ideal for seeing inside complex agent workflows",
-      demo: M + "17_1_opentelemetry_langgraph.py",
-      split: [1, 1.2],
-      left: [
-        { type: "icons", d: 0.38, size: 11, items: [
-          { icon: "FaRoute", title: "Trace", text: "One complete execution of the agent" },
-          { icon: "FaRulerHorizontal", title: "Span", text: "One operation inside it – a node, an LLM call, a lookup" },
-          { icon: "FaTag", title: "Attribute", text: "A key-value fact on a span: model, tokens, intent, cache hit" },
-        ] },
-        { type: "callout", eyebrow: "No spans at all?", text: "Check the OS environment for `OTEL_SDK_DISABLED=true` – other tools often set it machine-wide." },
+      kind: "explainer",
+      title: "Tracing an Agent with OpenTelemetry",
+      demo: M + "17_1_tracing_with_jaeger.py",
+      split: [1, 1.3],
+      what: "Wrap each step of the graph in a \"span\" – a timed box – and attach a few facts to it. One whole run is a \"trace\".",
+      flow: [
+        { icon: "FaRoute", label: "Trace: one run" },
+        { icon: "FaRulerHorizontal", label: "Span: one step" },
+        { icon: "FaTag", label: "Attribute: a fact" },
       ],
-      right: [
-        { type: "code", caption: "Instrumenting a LangGraph node (condensed)", code:
-`provider = TracerProvider()
-provider.add_span_processor(
-    SimpleSpanProcessor(ConsoleSpanExporter()))
-tracer = provider.get_tracer("my-langgraph-agent")
-
-def classify_intent(state):
-    with tracer.start_as_current_span("classify_intent") as span:
-        result = llm.invoke(...)
-        span.set_attribute("gen_ai.request.model", "gpt-4o-mini")
-        span.set_attribute("securelife.intent", result.intent)
-        return {"intent": result.intent}
-
-with tracer.start_as_current_span("support_turn"):   # root
-    app.invoke(initial_state)` },
+      why: [
+        "See which step was slow.",
+        "See which step used the tokens.",
+        "Our run: support_turn → classify, answer.",
       ],
+      exampleTitle: "17_1 (node 1)",
+      code:
+`def classify(state):
+    with tracer.start_as_current_span("classify") as span:
+        reply = llm.invoke("Reply with one word - refund, warranty, "
+                           "delivery or other: " + state["question"])
+        topic = reply.content.strip().lower()
+        span.set_attribute("topic", topic)
+        span.set_attribute("tokens",
+                           reply.usage_metadata["total_tokens"])
+        return {"topic": topic}`,
+      terms: "Our run (\"How long is the warranty on a mouse?\"): **classify** 1155 ms {topic: warranty, tokens: 30}, **answer** 1030 ms {tokens: 165}.",
+      takeaway: "Trace = a run, span = a step, attribute = a fact.",
     },
     {
-      title: "Jaeger: The Trace Waterfall",
-      subtitle: "Export the same spans over OTLP and see the whole LangGraph run as a timeline",
-      demo: M + "17_2_jaeger_trace_waterfall.py",
-      split: [1, 1.1],
-      left: [
-        { type: "flow", items: [
-          { icon: "FaDiagramProject", label: "Agent", caption: "Creates spans" },
-          { icon: "FaPaperPlane", label: "OTLP exporter", caption: "HTTP on port 4318", color: "coral" },
-          { icon: "FaChartGantt", label: "Jaeger", caption: "Waterfall UI on 16686", color: "teal" },
-        ] },
-        { type: "text", size: 11, color: "slate", text: "The waterfall shows what ran, in what order, for how long – and what overlapped – without reading timestamps by hand." },
+      kind: "explainer",
+      title: "Seeing the Trace in Jaeger",
+      demo: M + "17_1_tracing_with_jaeger.py",
+      what: "The same script also sends its spans to Jaeger, which draws the run as a timeline: what ran, in what order, for how long.",
+      flow: [
+        { icon: "FaDiagramProject", label: "Agent" },
+        { icon: "FaPaperPlane", label: "Send (port 4318)" },
+        { icon: "FaChartGantt", label: "Jaeger (16686)" },
       ],
-      right: [
-        { type: "code", caption: "1 – start Jaeger", code:
+      whyTitle: "Steps",
+      why: [
+        "Start Jaeger in Docker (right).",
+        "Run 17_1.",
+        "Open localhost:16686 → service shop-support-agent → Find Traces.",
+      ],
+      exampleTitle: "Start Jaeger",
+      code:
 `docker run -d --name jaeger --rm ^
-  -p 16686:16686 -p 4317:4317 -p 4318:4318 ^
-  jaegertracing/all-in-one:latest` },
-        { type: "steps", size: 10.5, gap: 0.08, items: [
-          { title: "Run the script" },
-          { title: "Open localhost:16686" },
-          { title: "Service: securelife-insurance-agent → Find traces" },
-        ] },
-      ],
+  -p 16686:16686 -p 4318:4318 ^
+  jaegertracing/all-in-one:latest`,
+      terms: "Tested: Jaeger received all three spans. They travel over **OTLP**, OpenTelemetry's own format.",
+      takeaway: "A timeline shows the slow step at a glance.",
     },
     {
-      title: "Prometheus and Grafana",
-      subtitle: "A trace is a microscope on one turn; metrics are a dashboard of behaviour over time",
-      demo: M + "17_3_prometheus_metrics_agent.py + monitoring/",
-      split: [1, 1.1],
-      left: [
-        { type: "flow", items: [
-          { icon: "FaRobot", label: "Agent", caption: "Serves :8000/metrics" },
-          { icon: "FaDatabase", label: "Prometheus", caption: "Scrapes it; UI on 9095", color: "coral" },
-          { icon: "FaChartLine", label: "Grafana", caption: "Dashboards on 3000", color: "teal" },
-        ] },
-        { type: "text", size: 11, color: "slate", text: "Prometheus pulls metrics at regular intervals; Grafana charts latency, token cost and error rate." },
+      kind: "explainer",
+      title: "Watching Numbers over Time",
+      demo: M + "17_2_prometheus_metrics_agent.py + monitoring/",
+      split: [1, 1.15],
+      what: "A trace looks at one run. Metrics count things across all runs – questions, errors, tokens, time – and Grafana charts them.",
+      flow: [
+        { icon: "FaRobot", label: "Agent :8000" },
+        { icon: "FaDatabase", label: "Prometheus :9095" },
+        { icon: "FaChartLine", label: "Grafana :3000" },
       ],
-      right: [
-        { type: "code", caption: "Metrics the agent exposes", code:
-`REQUESTS_TOTAL        = Counter(...)
-NODE_DURATION_SECONDS = Histogram(...)
-NODE_ERRORS_TOTAL     = Counter(...)
-LLM_TOKENS_TOTAL      = Counter(...)
-TURN_DURATION_SECONDS = Histogram(...)
+      whyTitle: "Run it",
+      why: [
+        "cd monitoring, then docker compose up -d.",
+        "Run 17_2: 24 questions, one every 5 seconds.",
+        "Grafana → Dashboards → Shop Support Agent.",
+      ],
+      exampleTitle: "What the agent counts",
+      code:
+`REQUESTS    = Counter("shop_agent_requests_total", ...)
+NODE_TIME   = Histogram("shop_agent_node_duration_seconds", ...)
+NODE_ERRORS = Counter("shop_agent_node_errors_total", ...)
+TOKENS      = Counter("shop_agent_llm_tokens_total", ...)
+TURN_TIME   = Histogram("shop_agent_turn_duration_seconds", ...)
 
-start_http_server(8000)   # /metrics` },
-        { type: "text", size: 10.5, color: "slate", text: "Prometheus listens on 9095 here, not 9090, to avoid a clash with the Langfuse demo's MinIO." },
-      ],
+start_http_server(8000)   # serves /metrics`,
+      codeSize: 8.5,
+      terms: "A **Counter** only goes up; a **Histogram** records how long things took.",
+      takeaway: "Traces: one run in detail. Metrics: all runs over time.",
     },
     {
-      title: "PromQL and Alerting",
-      subtitle: "Every Grafana panel is a PromQL query; an alert is a query that returns rows only when something is wrong",
+      kind: "explainer",
+      title: "Asking Questions and Raising Alerts",
       demo: M + "monitoring/prometheus/alert_rules.yml  →  :9095/alerts",
-      split: [1.1, 1],
-      left: [
-        { type: "table", size: 9.5, widths: [2.6, 1.3], head: ["PromQL", "Reads as"], rows: [
-          ["sum(rate(securelife_agent_requests_total[1m])) * 60", "Turns per minute"],
-          ["histogram_quantile(0.95, sum by (le) (rate(..._turn_duration_seconds_bucket[5m])))", "p95 turn latency"],
-          ["sum by (node) (increase(..._node_errors_total[5m]))", "Errors per node, last 5 min"],
-          ["sum by (token_type) (rate(..._llm_tokens_total[1m]))", "Token burn rate"],
-        ] },
-        { type: "text", size: 10, color: "slate", text: "`rate()` turns an ever-growing counter into a per-second speed; `histogram_quantile()` turns buckets into a percentile." },
+      split: [1, 1.2],
+      what: "Every chart is a query. An alert is a query that only returns something when things are bad – for a while.",
+      whyTitle: "Our four alerts",
+      why: [
+        "Slow: p95 turn time over 8 s.",
+        "Errors over 5%.",
+        "Tokens burning above budget.",
+        "Agent down. → Real setups send these to Slack.",
       ],
-      right: [
-        { type: "code", caption: "alert_rules.yml (one of four rules)", code:
+      exampleTitle: "The \"slow\" alert",
+      code:
 `- alert: AgentTurnLatencyHigh
   expr: |
     histogram_quantile(0.95, sum by (le) (rate(
-      securelife_agent_turn_duration_seconds_bucket[5m]
+      shop_agent_turn_duration_seconds_bucket[5m]
     ))) > 8
   for: 2m          # must stay bad for 2 minutes
   labels: { severity: warning }
   annotations:
-    summary: "p95 is {{ $value }}s (SLO 8s)"` },
-        { type: "bullets", size: 10.5, items: [
-          "Also: error rate > 5%, token burn above budget, agent down (`up == 0`)",
-          "Checked with `promtool check rules` – 4 rules",
-          "Production: Prometheus → Alertmanager → Slack / PagerDuty",
-        ] },
-      ],
+    summary: "p95 is {{ $value }}s (SLO 8s)"`,
+      terms: "The query language is **PromQL**: **rate()** turns a counter into a speed; **histogram_quantile()** gives a percentile.",
+      takeaway: "An alert is a query that should return nothing.",
     },
     {
-      title: "LLM-Specific Observability and Reliability Targets",
-      subtitle: "\"Did the API return 200?\" isn't enough – \"Was the answer actually good?\" is the question",
+      kind: "explainer",
+      title: "Reliability Targets",
       demo: "Concept",
-      split: [1, 1.15],
-      left: [
-        { type: "icons", d: 0.38, size: 11, items: [
-          { icon: "FaChartColumn", title: "Arize AI", text: "Observability platform for ML and LLM apps (paid, limited free tier)" },
-          { icon: "FaFire", title: "Phoenix", text: "Arize's open-source tool – tracing and evaluation for LLM, RAG and agent apps" },
-        ] },
+      split: [1, 1.2],
+      what: "\"Did the API return 200?\" isn't enough. Set clear targets for how reliable – and how good – the agent must be.",
+      whyTitle: "LLM-aware tools",
+      why: [
+        "**Arize AI:** a paid platform for ML and LLM apps.",
+        "**Phoenix:** Arize's open-source tracing and evals.",
       ],
+      exampleTitle: "Three words",
       right: [
-        { type: "table", size: 10, widths: [1.5, 1.9, 1.8], head: ["Term", "Meaning", "Example"], rows: [
-          ["SLA – agreement", "Promise to the customer", "≥ 99.9% available"],
-          ["SLO – objective", "Stricter internal target", "≥ 99.95% successful"],
-          ["SLI – indicator", "What is actually measured", "99.92% this month"],
+        { type: "table", size: 10, widths: [1.35, 1.75, 1.6], head: ["Word", "Means", "Example"], rows: [
+          ["SLA", "Promise to the customer", "≥ 99.9% up"],
+          ["SLO", "Stricter internal target", "≥ 99.95% OK"],
+          ["SLI", "What you actually measured", "99.92% this month"],
         ] },
-        { type: "callout", eyebrow: "Read the example", text: "The SLI missed the SLO but not the SLA – an early warning to tighten reliability before a customer promise is broken." },
       ],
+      terms: "Here the SLI missed the SLO but not the SLA – an early warning, before a promise is broken.",
+      takeaway: "Aim internally higher than you promise.",
     },
     {
-      title: "Embedding Drift: Users Ask New Things",
-      subtitle: "Nothing errors and latency is fine – only the meaning of the traffic has moved. Three checks catch it",
-      demo: M + "17_5_embedding_drift.py   (no LLM, no API key)",
+      kind: "explainer",
+      title: "Noticing When Users Ask New Things",
+      demo: M + "17_3_embedding_drift.py   (no LLM, no API key)",
       split: [1, 1.05],
+      what: "Nothing errors and it's fast – but users have started asking about something the knowledge base doesn't cover.",
       left: [
         { type: "image", src: "embedding_drift.png", alt: "This week's queries form a new cluster with no knowledge-base points near it" },
-        { type: "text", size: 10, color: "slate", text: "A new EV wall charger launched; the help-desk KB has nothing on it." },
       ],
-      right: [
-        { type: "table", size: 9.5, widths: [1.45, 2.3], head: ["Check", "Result this week"], rows: [
-          ["1. Centroid distance", "0.284 vs 0.248 chance level (bootstrap) → DRIFT"],
-          ["2. KB coverage", "Queries with no good KB match: 9% → 45%"],
-          ["3. New clusters", "8 queries, best KB match 0.26 – all about the EV charger"],
-        ] },
-        { type: "text", size: 10.5, text: "**Why three:** only 8 of 22 queries changed, so the average moves just past the noise. Checks 2 and 3 look at each query and name the new topic." },
-        { type: "text", size: 10, color: "slate", text: "**Not covered: Phoenix's \"Inferences\" drift view** – current Phoenix (v21) removed it. The maths above is what it computed." },
-      ],
+      exampleTitle: "Two checks (our run)",
+      trace:
+`1. No good knowledge-base match:
+     last month   0%
+     this week   50%
+2. Which ones?
+     0.24 how do I install the EV wall
+          charger at home
+     0.16 what does the red light on the
+          EV charger mean   ... (8 in all)`,
+      terms: "This is **embedding drift**: the meaning of the traffic has moved.",
+      takeaway: "Watch what users ask, not just whether it works.",
     },
-    {
-      title: "Arize Phoenix: Tracing in One Line",
-      subtitle: "OpenInference instrumentors already know what an LLM call, a prompt and a retriever are",
-      demo: M + "17_6_phoenix_tracing.py  (own venv: 17_6_requirements.txt)",
-      split: [1.1, 1],
-      left: [
-        { type: "code", caption: "Terminal 1", code: `phoenix serve          # UI + collector on :6006` },
-        { type: "code", caption: "Terminal 2 – 17_6_phoenix_tracing.py (condensed)", code:
-`from phoenix.otel import register
 
-register(endpoint="http://localhost:6006/v1/traces",
-         project_name="helpdesk-rag",
-         auto_instrument=True)     # finds LangChain itself
-
-chain = ({"context": faq_retriever, "question": ...}
-         | prompt | ChatOpenAI(model="gpt-4o-mini"))
-chain.invoke("Can I pay with UPI?")   # traced` },
-      ],
-      right: [
-        { type: "table", size: 10, widths: [1.3, 2.4], head: ["17_1 / 17_2", "17_6 Phoenix"], rows: [
-          ["You create spans and set attributes", "Spans and LLM attributes come for free"],
-          ["Generic: Jaeger shows timings", "LLM-aware: prompt text, tokens, retrieved docs"],
-          ["Any app", "LLM apps; plus evals on the traces"],
-        ] },
-        { type: "text", size: 10.5, color: "slate", text: "Tested: three questions → three traces in project helpdesk-rag. Phoenix needs its own venv because it pins newer OpenTelemetry packages than this repo." },
-      ],
-    },
     {
-      title: "Cost per Run, Budgets per User",
-      subtitle: "Every response carries its token usage – one callback can price it, cap it and raise an alert",
-      demo: M + "17_7_cost_tracking_token_budget.py",
-      split: [1.15, 1],
-      left: [
-        { type: "code", caption: "17_7 (condensed)", code:
+      kind: "explainer",
+      title: "Cost per Call, Budget per User",
+      demo: M + "17_4_cost_budget.py",
+      split: [1, 1.25],
+      what: "Every reply says how many tokens it used. A callback turns that into money, per user; once the budget is gone, we refuse.",
+      flow: [
+        { icon: "FaCoins", label: "Price each call" },
+        { icon: "FaBell", label: "Warn at 80%" },
+        { icon: "FaBan", label: "Refuse at 100%" },
+      ],
+      whyTitle: "Our run",
+      why: [
+        "ravi (free) passes 80% on his first call: ALERT.",
+        "His third call is REFUSED – it never reaches the LLM.",
+        "asha (pro) is unaffected: $0.000173.",
+      ],
+      exampleTitle: "17_4 (the core)",
+      code:
 `class CostTracker(BaseCallbackHandler):
-    def on_chat_model_start(self, s, m, *, run_id,
-                            metadata, **kw):
-        self.who[run_id] = metadata     # who is calling
-
-    def on_llm_end(self, response, *, run_id, **kw):
-        msg = response.generations[0][0].message
-        u = msg.usage_metadata
-        cost = (u["input_tokens"] * 0.15
-                + u["output_tokens"] * 0.60) / 1e6
-        self.spent[user] += cost        # + alert at 80%
+    def on_llm_end(self, response, **kwargs):
+        usage = response.generations[0][0].message.usage_metadata
+        cost = (usage["input_tokens"] * PRICE_IN
+                + usage["output_tokens"] * PRICE_OUT) / 1_000_000
+        spent[self.user] += cost
 
 def ask(user, plan, question):
-    tracker.check(user, plan)           # BEFORE the call
-    meta = {"user": user, "plan": plan}
-    return llm.invoke(question, config={"metadata": meta})` },
-      ],
-      right: [
-        { type: "steps", size: 10.5, items: [
-          { title: "Price every call", text: "Tokens × the model's price, per user and per model" },
-          { title: "Alert early", text: "80% of a daily budget → a warning (Slack, PagerDuty)" },
-          { title: "Refuse at 100%", text: "Check before calling, so the over-budget call never happens" },
-        ] },
-        { type: "callout", eyebrow: "In the demo", text: "The free-plan user passes 80% on their first call and is refused on the next two; the pro user is unaffected." },
-      ],
+    if spent[user] >= BUDGET[plan]:          # check FIRST
+        return "REFUSED"
+    return llm.invoke(question, config={"metadata":
+                      {"user": user, "plan": plan}})`,
+      codeSize: 8.5,
+      takeaway: "Price every call; stop before the limit, not after.",
     },
 
     // ---------------------------------------------------------------- fine-tuning
     {
+      kind: "explainer",
       title: "Prompting or Fine-Tuning?",
-      subtitle: "Prompting guides an existing model; fine-tuning trains it further on a prepared dataset",
       demo: "Concept",
-      blocks: [
-        { type: "compare", size: 11, cols: [
-          { title: "Prompting / RAG", color: "navy", items: ["Instructions, context, examples, constraints", "Information that changes – e.g. company policy → RAG or tools", "Cheap to change, instant to deploy"] },
-          { title: "Fine-tuning", color: "teal", items: ["A behaviour, style or task done consistently", "e.g. classify complaints in your own labelling scheme", "Needs data, compute and evaluation"] },
-        ] },
-        { type: "callout", eyebrow: "Rule of thumb", text: "Don't fine-tune just because the model doesn't know your latest information – retrieve it instead." },
+      what: "Prompting guides a model as it is. Fine-tuning trains it further on your own examples. Try prompting first.",
+      flow: [
+        { icon: "FaComment", label: "Prompt / RAG" },
+        { icon: "FaGraduationCap", label: "Fine-tune" },
       ],
+      whyTitle: "Pick by asking",
+      why: [
+        "Facts that change? → **RAG**.",
+        "Same style or task every time? → **fine-tune**.",
+        "Prompts are cheap to change; fine-tuning isn't.",
+      ],
+      exampleTitle: "Two examples",
+      trace:
+`"Use our new refund policy"
+  -> RAG: retrieve the policy
+
+"Label complaints with OUR 14 categories,
+ every time, in our format"
+  -> fine-tune on a few hundred examples`,
+      takeaway: "Retrieve changing facts; fine-tune stable behaviour.",
     },
     {
-      title: "From Traces to a Training Set",
-      subtitle: "Your traced runs are real questions and real answers – the well-rated ones are fine-tuning data",
-      demo: M + "17_8_finetuning_dataset_from_traces.py",
-      split: [1, 1.1],
-      left: [
-        { type: "steps", size: 10.5, gap: 0.08, items: [
-          { title: "Keep", text: "Thumbs-up feedback and no error (LangSmith feedback_stats)" },
-          { title: "Scrub", text: "Phones, e-mails, card numbers → <PHONE>, <EMAIL>, <CARD>" },
-          { title: "Dedupe", text: "The same Q&A twice teaches nothing" },
-          { title: "Split", text: "80/20 – the test set is never trained on" },
-          { title: "Write", text: "Chat JSONL – OpenAI fine-tuning, Hugging Face TRL, Unsloth" },
-        ] },
+      kind: "explainer",
+      title: "From Traces to Training Data",
+      demo: M + "17_5_finetuning_dataset_from_traces.py",
+      split: [1, 1.15],
+      what: "Traced conversations are real questions with real answers. The ones users liked make good fine-tuning data – once cleaned.",
+      flow: [
+        { icon: "FaThumbsUp", label: "Keep liked" },
+        { icon: "FaEyeSlash", label: "Hide personal data" },
+        { icon: "FaFileExport", label: "Write JSONL" },
       ],
-      right: [
-        { type: "code", caption: "One line of data/finetune_train.jsonl", code:
+      why: [
+        "Drop failed runs, unliked answers and repeats.",
+        "Emails, phones, cards → <EMAIL>, <PHONE>, <CARD>.",
+        "Split 80/20 – never train on the test set.",
+      ],
+      exampleTitle: "One line of training data",
+      code:
 `{"messages": [
   {"role": "system", "content": "You are the support
       assistant for an online store..."},
-  {"role": "user", "content": "My refund hasn't come.
-      Call me on <PHONE> or mail <EMAIL>"},
-  {"role": "assistant", "content": "I'm sorry about
-      the delay, Priya. Refunds reach your account..."}]}` },
-        { type: "text", size: 10.5, color: "slate", text: "Sample run: 16 traces → 12 kept (1 error, 2 not liked, 1 duplicate dropped), PII masked in 2 fields → 9 train, 3 test. Real projects start at a few hundred good examples." },
-      ],
+  {"role": "user", "content": "How do I delete my
+      account?"},
+  {"role": "assistant", "content": "Go to Account >
+      Settings > Delete account..."}]}`,
+      terms: "Our run: 16 traces → 12 kept → 9 train, 3 test. Real projects start at a few hundred.",
+      takeaway: "Good production answers become training data.",
     },
     {
-      title: "LoRA: Low-Rank Adaptation",
-      subtitle: "Freeze the original weights and learn a small update beside them",
-      demo: M + "17_4_lora_sentiment_finetuning.py",
-      split: [1, 1.1],
-      left: [
-        { type: "compare", size: 10.5, cols: [
-          { title: "Full fine-tuning", color: "slate", items: ["W → W + ΔW", "ΔW is as big as W – enormous"] },
-          { title: "LoRA", color: "teal", items: ["ΔW ≈ B·A, two thin matrices", "W′ = W + B·A; W untouched", "Merge B·A in for no extra latency"] },
-        ] },
-        { type: "callout", eyebrow: "The arithmetic", text: "A 4096 × 4096 layer has 16.8M weights. With rank r = 8, A and B hold 8×4096 + 4096×8 = 65,536 – about 0.4%." },
+      kind: "explainer",
+      title: "LoRA: Fine-Tuning Cheaply",
+      demo: M + "17_6_lora_finetuning.py   (CPU, about 1 minute, no API key)",
+      split: [1, 1.15],
+      what: "Freeze the model's weights and train only small extra parts beside them. Here: DistilBERT learns to label sentences negative, neutral or positive.",
+      whyTitle: "Our run",
+      why: [
+        "Trained 740,355 of 67.7M weights – 1.1%.",
+        "Before: all three test sentences called \"positive\".",
+        "After: positive, negative, neutral – all correct.",
+        "Saved adapter: a few MB, not the whole model.",
       ],
-      right: [
-        { type: "code", caption: "17_4 – LoRA on DistilBERT for sentiment", code:
+      exampleTitle: "17_6 – the LoRA part",
+      code:
 `lora_config = LoraConfig(
     task_type=TaskType.SEQ_CLS,
-    r=8,
+    r=8,                                   # size of the small parts
     lora_alpha=16,
-    lora_dropout=0.1,
-    target_modules=["q_lin", "v_lin"],
-    modules_to_save=["pre_classifier", "classifier"])
-
-lora_model = get_peft_model(base_model, lora_config)
-lora_model.print_trainable_parameters()` },
-        { type: "text", size: 10.5, color: "slate", text: "PEFT – parameter-efficient fine-tuning – is both the family of techniques and the Hugging Face library that implements LoRA, QLoRA and more." },
-      ],
+    target_modules=["q_lin", "v_lin"],     # which layers get them
+)
+model = get_peft_model(model, lora_config)
+model.print_trainable_parameters()`,
+      terms: "**PEFT** (parameter-efficient fine-tuning) is the idea and the Hugging Face library.",
+      takeaway: "Train about 1% of the weights, get most of the benefit.",
     },
     {
-      title: "QLoRA: Quantisation + LoRA",
-      subtitle: "Store the frozen base model in fewer bits, and train only the small adapters",
+      kind: "explainer",
+      title: "QLoRA: Even Smaller",
       demo: "Concept",
-      split: [1, 1.1],
-      left: [
-        { type: "table", size: 10.5, widths: [1.6, 2.2], head: ["7B model stored as", "Approx. GPU memory"], rows: [
-          ["FP32", "28 GB"],
-          ["FP16", "14 GB"],
-          ["INT8", "7 GB"],
-          ["4-bit", "3.5 GB"],
-        ] },
+      what: "Store the frozen model with fewer bits per number, and train only the small LoRA parts. A big model then fits on one ordinary GPU.",
+      flow: [
+        { icon: "FaCompress", label: "Fewer bits" },
+        { icon: "FaPlus", label: "+ LoRA" },
+        { icon: "FaMicrochip", label: "One GPU" },
       ],
-      right: [
-        { type: "icons", d: 0.4, items: [
-          { icon: "FaCompress", title: "Quantisation", text: "Stores the pretrained weights with fewer bits" },
-          { icon: "FaSliders", title: "LoRA", text: "Cuts the number of trainable parameters" },
-          { icon: "FaMicrochip", title: "Together", text: "Fine-tune large models on a single consumer GPU" },
-        ] },
+      why: [
+        "Fewer bits per weight → less memory.",
+        "LoRA → fewer weights to train.",
+        "Together: fine-tune a 7B model on a gaming GPU.",
       ],
+      exampleTitle: "A 7B model needs about",
+      trace:
+`32-bit  28 GB
+16-bit  14 GB
+ 8-bit   7 GB
+ 4-bit   3.5 GB`,
+      terms: "Storing with fewer bits is called **quantisation**.",
+      takeaway: "Shrink the model, train the small parts.",
     },
     { kind: "image", src: "rlhf_vs_dpo.png", alt: "RLHF trains a reward model then uses RL; DPO trains directly on preference pairs", demo: "Concept" },
+    // Practice on the second case study (WorldReads Library). No solution in the repo.
+    {
+      kind: "explainer",
+      title: "Exercise: Watch the Library Assistant",
+      demo: "17_Monitoring_Evaluation_and_Fine_Tuning/17_7_exercise_library.py   (exercise – no solution given)",
+      split: [1, 1.15],
+      what: "Practise this module on our second case study: WorldReads Library – members, books, loans and fines (data in library_case/).",
+      whyTitle: "Your problems",
+      why: ["1. OpenTelemetry spans with member_card and tokens_used.", "2. Prometheus: questions per topic, answer time.", "3. Drift: a new topic (study rooms) appears this week.", "4. A $1-a-day budget that stops politely."],
+      exampleTitle: "To get started",
+      trace:
+`cd 14_advanced/library_case
+python create_library_db.py      # once
+
+Members:  Emma Clarke, Daniel Brooks,
+          Aiko Tanaka, Leo Clarke (child)
+Today:    5 Dec 2026
+Emma:     Pride and Prejudice, due 24 Nov - overdue
+Rules:    library_rules.txt
+FAQ:      library_faq.csv (16 questions)`,
+      takeaway: "Try it yourself first – the starter file has the details.",
+    },
     {
       kind: "summary",
       title: "Module 17 Summary",
       subtitle: "What you built",
       built: [
-        { tag: "17_1", title: "Traces", text: "OpenTelemetry spans, a Jaeger waterfall, Phoenix" },
-        { tag: "17_3", title: "Metrics and alerts", text: "Prometheus, Grafana, four alert rules" },
-        { tag: "17_5", title: "Drift checks", text: "A new topic found by its embeddings" },
-        { tag: "17_7", title: "A cost guard", text: "Per-user budgets, alerts and refusals" },
-        { tag: "17_8", title: "Training data", text: "Clean JSONL from rated production traces" },
-        { tag: "17_4", title: "A LoRA adapter", text: "Sentiment fine-tuning with PEFT" },
+        { tag: "17_1", title: "Traces", text: "OpenTelemetry spans, viewed in Jaeger" },
+        { tag: "17_2", title: "Metrics and alerts", text: "Prometheus, Grafana, four alert rules" },
+        { tag: "17_3", title: "Drift checks", text: "A new topic found by its embeddings" },
+        { tag: "17_4", title: "A cost guard", text: "Per-user budgets, alerts and refusals" },
+        { tag: "17_5", title: "Training data", text: "Clean JSONL from rated production traces" },
+        { tag: "17_6", title: "A LoRA adapter", text: "Sentiment fine-tuning with PEFT" },
       ],
       takeaways: [
         "Traces explain one run; metrics show trends",

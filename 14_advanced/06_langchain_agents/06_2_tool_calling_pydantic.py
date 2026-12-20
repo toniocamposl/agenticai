@@ -1,104 +1,62 @@
-import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
-warnings.filterwarnings("ignore", category=PendingDeprecationWarning)
-warnings.filterwarnings("ignore", category=FutureWarning)
+# Two uses of Pydantic with tools:
+#   1. check the tool's inputs  - an order number must be between 100 and 999
+#   2. shape the final answer   - the agent's reply as an object with typed fields
+# Uses shop.db: run ../10_mcp/10_1_create_database.py once first.
 
-import sys
-import requests
+import sqlite3
+from pathlib import Path
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from langchain_openai import ChatOpenAI
 from langchain_core.tools import tool
-from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 
 load_dotenv(override=True)
 
-# Tool output can contain characters outside Windows' default console
-# codepage (cp1252) - reconfigure stdout to UTF-8 so printing doesn't crash.
-sys.stdout.reconfigure(encoding="utf-8")
+SHOP_DB = Path(__file__).parent.parent / "10_mcp" / "shop.db"
 
-# Wikipedia's public MediaWiki API - no key required. Wikimedia asks every
-# client to send a descriptive User-Agent; requests without one may be blocked.
-WIKIPEDIA_API_URL = "https://en.wikipedia.org/w/api.php"
-HEADERS = {"User-Agent": "agenticai-course-demo/1.0 (educational script)"}
 
-# -----------------------------
-# Same tool as 06_1_tool_calling.py, but with its input schema spelled out as a
-# Pydantic model (args_schema) instead of inferred from the function's
-# type hints. This is the form to use once a tool takes more than one
-# argument or needs per-field descriptions/validation beyond what a bare
-# type hint can express - here, 'sentences' must be between 1 and 10.
-# -----------------------------
-class SearchWikipediaInput(BaseModel):
-    topic: str = Field(description="Name of a person, place, thing or concept - the article name, not a question - e.g. 'Eiffel Tower'.")
-    sentences: int = Field(default=4, ge=1, le=10, description="How many sentences of the article's introduction to return (1-10).")
+# Step 1: the tool's inputs, with rules - the model sees them too
+class OrderInput(BaseModel):
+    order_id: int = Field(ge=100, le=999, description="The order number, e.g. 103")
 
-@tool("search_wikipedia", args_schema=SearchWikipediaInput)
-def search_wikipedia(topic: str, sentences: int = 4) -> str:
-    """Look up a topic on Wikipedia (no key required). Returns the
-    best-matching article's title, short description and the first few
-    sentences of its introduction."""
-    params = {
-        "action": "query",
-        "format": "json",
-        "formatversion": 2,
-        # Search first, then fetch the top hit's intro - all in one request.
-        "generator": "search",
-        "gsrsearch": topic,
-        "gsrlimit": 1,
-        "prop": "extracts|description",
-        "exintro": 1,        # only the lead section
-        "explaintext": 1,    # plain text, not HTML
-        "exsentences": sentences,
-    }
-    resp = requests.get(WIKIPEDIA_API_URL, params=params, headers=HEADERS, timeout=10)
-    resp.raise_for_status()
-    pages = resp.json().get("query", {}).get("pages", [])
-    if not pages:
-        return f"No Wikipedia article found for '{topic}'."
 
-    page = pages[0]
-    return (
-        f"Title: {page['title']}\n"
-        f"Description: {page.get('description') or 'n/a'}\n"
-        f"Summary: {page.get('extract', '')}"
-    )
+@tool("get_order", args_schema=OrderInput)
+def get_order(order_id: int) -> str:
+    """Look up one order by its number: product, amount, status and order date."""
+    with sqlite3.connect(SHOP_DB) as con:
+        row = con.execute("SELECT product, amount, status, order_date FROM orders WHERE id = ?",
+                          (order_id,)).fetchone()
+    return f"{row[0]}, Rs {row[1]:.0f}, {row[2]}, ordered {row[3]}" if row else f"No order {order_id}"
 
-tools = [search_wikipedia]
-tools_by_name = {t.name: t for t in tools}
 
-# -----------------------------
-# The other half of "pydantic version": instead of a free-text Final
-# Answer string, the model's answer is forced into this schema via
-# with_structured_output. No regex/string-parsing the answer back out -
-# it arrives as a validated LandmarkAnswer instance or the call raises.
-# -----------------------------
-class LandmarkAnswer(BaseModel):
-    name: str = Field(description="Name of the landmark.")
-    city: str = Field(description="City the landmark is in.")
-    designer: str = Field(description="Person or company that designed and built it.")
-    year_completed: int = Field(description="Year construction was completed.")
+# A bad input never reaches our function - Pydantic stops it first
+try:
+    get_order.invoke({"order_id": 7})
+except ValidationError as error:
+    print("Order 7 stopped:", error.errors()[0]["msg"])
 
+
+# Step 2: the shape of the final answer
+class OrderReply(BaseModel):
+    order_id: int
+    product: str
+    amount: int
+    status: str
+    reply_to_customer: str = Field(description="One friendly sentence")
+
+
+# Step 3: let the model call the tool
 llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-llm_with_tools = llm.bind_tools(tools)
-structured_llm = llm.with_structured_output(LandmarkAnswer)
+messages = [HumanMessage("Hi, this is Rahul. What's happening with my order 103?")]
+ai_message = llm.bind_tools([get_order]).invoke(messages)
+messages.append(ai_message)
+for call in ai_message.tool_calls:
+    result = get_order.invoke(call["args"])
+    print(f"model asked for: {call['name']}({call['args']}) -> {result}")
+    messages.append(ToolMessage(content=result, tool_call_id=call["id"]))
 
-if __name__ == "__main__":
-    question = "Using Wikipedia, tell me who designed and built the Eiffel Tower, and when."
-
-    messages: list[BaseMessage] = [HumanMessage(question)]
-    ai_message = llm_with_tools.invoke(messages)
-    messages.append(ai_message)
-
-    for tool_call in ai_message.tool_calls:
-        print(f"Calling tool: {tool_call['name']}({tool_call['args']})")
-        result = tools_by_name[tool_call["name"]].invoke(tool_call["args"])
-        print(f"Tool result:\n{result}\n")
-        messages.append(ToolMessage(content=result, tool_call_id=tool_call["id"]))
-
-    answer = structured_llm.invoke(messages)
-
-    print("=" * 70)
-    print("FINAL ANSWER (structured)")
-    print("=" * 70)
-    print(answer.model_dump_json(indent=2))
+# Step 4: ask for the final answer in our shape
+answer = llm.with_structured_output(OrderReply, method="function_calling").invoke(messages)
+print(answer)
+print("Amount is a real number:", answer.amount + 1)
